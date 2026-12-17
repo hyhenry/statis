@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"strings"
 
 	"statis/internal"
 )
@@ -32,20 +31,8 @@ func main() {
 	}
 
 	// Parse templates with custom functions
-	funcMap := template.FuncMap{
-		"normalizeFont": func(fontName string) string {
-			return strings.ReplaceAll(fontName, " ", "-")
-		},
-		"colName": func(n int) string {
-			names := []string{"", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"}
-			if n >= 1 && n <= 12 {
-				return names[n]
-			}
-			return "four" // default
-		},
-	}
 	var err error
-	internal.Templates, err = template.New("").Funcs(funcMap).ParseFS(embeddedFS, "templates/*.html")
+	internal.Templates, err = template.New("").Funcs(internal.TemplateFuncs()).ParseFS(embeddedFS, "templates/*.html")
 	if err != nil {
 		log.Fatalf("Failed to parse templates: %v", err)
 	}

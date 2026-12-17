@@ -5,10 +5,43 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"strings"
 )
 
 // Templates holds the parsed templates (set by main.go)
 var Templates *template.Template
+
+// TemplateFuncs returns the custom functions available to the page templates.
+func TemplateFuncs() template.FuncMap {
+	return template.FuncMap{
+		"normalizeFont": func(fontName string) string {
+			return strings.ReplaceAll(fontName, " ", "-")
+		},
+		"colName": func(n int) string {
+			names := []string{"", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"}
+			if n >= 1 && n <= 12 {
+				return names[n]
+			}
+			return "four" // default
+		},
+		"toJSON": WidgetConfigJSON,
+	}
+}
+
+// WidgetConfigJSON encodes a widget config as a JSON object for a data
+// attribute. A nil or empty config gives "{}". It returns a plain string on
+// purpose: html/template then escapes quotes for the attribute and the
+// browser decodes them, so dataset.config is exactly this JSON.
+func WidgetConfigJSON(cfg map[string]string) (string, error) {
+	if cfg == nil {
+		return "{}", nil
+	}
+	b, err := json.Marshal(cfg)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
 
 // RenderTemplate renders a template with the current config
 func RenderTemplate(w http.ResponseWriter, name string) {

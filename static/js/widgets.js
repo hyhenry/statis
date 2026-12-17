@@ -18,15 +18,15 @@ function renderWidgetInfo(message) {
 
 function initWidget(widgetEl) {
     const type = widgetEl.dataset.type;
-    const configStr = widgetEl.dataset.config || '{}';
-    
-    // Parse config (remove trailing comma if present)
+    // data-config holds a JSON object encoded server-side (toJSON in the template)
     let config = {};
     try {
-        const cleanConfig = '{' + configStr.replace(/,\s*$/, '') + '}';
-        config = JSON.parse(cleanConfig);
+        const parsed = JSON.parse(widgetEl.dataset.config || '{}');
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            config = parsed;
+        }
     } catch (e) {
-        console.error('Failed to parse widget config:', e);
+        console.error(`Failed to parse config for ${type} widget:`, e);
     }
 
     switch (type) {

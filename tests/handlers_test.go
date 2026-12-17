@@ -3,11 +3,14 @@ package tests
 import (
 	"bytes"
 	"encoding/json"
+	"html"
 	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"testing"
 
 	"statis/internal"
@@ -304,5 +307,80 @@ func TestHandleAPIConfig_ConcurrentReads(t *testing.T) {
 	// Wait for all goroutines
 	for i := 0; i < 10; i++ {
 		<-done
+	}
+}
+
+func TestWidgetConfigJSON(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  map[string]string
+		want string
+	}{
+		{"nil", nil, `{}`},
+		{"empty", map[string]string{}, `{}`},
+		{"values", map[string]string{"url": "http://x", "slug": "s"}, `{"slug":"s","url":"http://x"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := internal.WidgetConfigJSON(tt.cfg)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("got %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+// Renders the real index template and checks that every widget's data-config
+// attribute decodes (as the browser would) to valid JSON equal to its config.
+func TestHandleIndex_WidgetConfigIsValidJSON(t *testing.T) {
+	origTemplates, origConfig := internal.Templates, internal.AppConfig
+	defer func() { internal.Templates, internal.AppConfig = origTemplates, origConfig }()
+
+	internal.Templates = template.Must(template.New("").Funcs(internal.TemplateFuncs()).ParseFiles("../templates/index.html"))
+
+	awkward := map[string]string{
+		"single": "it's",
+		"double": `say "hi"`,
+		"back":   `C:\path\n`,
+		"script": "</script><b>&amp;",
+		"url":    "https://example.com/feed?a=1&b=2",
+	}
+	widgets := []internal.Widget{
+		{Type: "header", Title: "nil config", Config: nil},
+		{Type: "system-stats", Title: "empty config", Config: map[string]string{}},
+		{Type: "rss", Title: "awkward", Config: awkward},
+	}
+	internal.AppConfig = internal.Config{Title: "Test", Widgets: widgets}
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	recorder := httptest.NewRecorder()
+	internal.HandleIndex(recorder, req)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("Expected status 200, got %d: %s", recorder.Code, recorder.Body.String())
+	}
+
+	matches := regexp.MustCompile(`data-config="([^"]*)"`).FindAllStringSubmatch(recorder.Body.String(), -1)
+	if len(matches) != len(widgets) {
+		t.Fatalf("Expected %d data-config attributes, got %d", len(widgets), len(matches))
+	}
+
+	for i, m := range matches {
+		raw := html.UnescapeString(m[1])
+		var got map[string]string
+		if err := json.Unmarshal([]byte(raw), &got); err != nil {
+			t.Errorf("widget %d (%s): data-config %q is not valid JSON: %v", i, widgets[i].Type, raw, err)
+			continue
+		}
+		want := widgets[i].Config
+		if want == nil {
+			want = map[string]string{}
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("widget %d (%s): got %v, want %v", i, widgets[i].Type, got, want)
+		}
 	}
 }

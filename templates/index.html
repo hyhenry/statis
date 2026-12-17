@@ -63,7 +63,7 @@
                 {{if .Widgets}}
                 <section class="widgets-section">
                     {{range .Widgets}}
-                    <div class="widget" data-type="{{.Type}}" data-config='{{range $k, $v := .Config}}"{{$k}}":"{{$v}}",{{end}}'>
+                    <div class="widget" data-type="{{.Type}}" data-config="{{toJSON .Config}}">
                         <h5 class="widget-title">{{.Title}}</h5>
                         <div class="widget-content" id="widget-{{.Type}}">
                             <p class="loading">Loading...</p>
