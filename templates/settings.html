@@ -41,173 +41,244 @@
     <div class="container">
         <!-- Header -->
         <header class="header">
-            <div class="header-card">
-                <div class="row">
-                    <div class="ten columns">
-                        <h1 class="title">Settings</h1>
-                    </div>
-                    <div class="two columns header-actions">
-                        <a href="/" class="header-icon-btn" title="Back to Dashboard"><i data-lucide="arrow-left"></i></a>
-                    </div>
-                </div>
+            <div class="header-card settings-header">
+                <a href="/" class="header-icon-btn" title="Back to Dashboard" aria-label="Back to dashboard"><i data-lucide="arrow-left"></i></a>
+                <h1 class="title">Settings</h1>
+                <nav class="settings-tabs" role="tablist" aria-label="Settings sections">
+                    <button type="button" class="settings-tab" role="tab" data-tab="services" aria-controls="tab-services">Services</button>
+                    <button type="button" class="settings-tab" role="tab" data-tab="widgets" aria-controls="tab-widgets">Widgets</button>
+                    <button type="button" class="settings-tab" role="tab" data-tab="appearance" aria-controls="tab-appearance">Appearance</button>
+                    <button type="button" class="settings-tab" role="tab" data-tab="general" aria-controls="tab-general">General</button>
+                </nav>
             </div>
         </header>
 
-        <!-- Settings Form -->
+        <!-- Save bar: sticks to the top while scrolling -->
+        <div class="save-bar" id="save-bar" data-state="clean">
+            <span class="save-bar-dot" aria-hidden="true"></span>
+            <span class="save-bar-text" id="save-bar-text">All changes saved to config.yaml</span>
+            <span class="save-bar-hint">Save writes them to config.yaml</span>
+            <span class="save-bar-spacer"></span>
+            <a href="/#yaml" class="save-bar-yaml">Edit raw YAML</a>
+            <button type="button" class="btn-ghost save-bar-discard" onclick="discardChanges()">Discard</button>
+            <button type="button" class="button save-bar-save" onclick="saveConfig()" title="Save (Ctrl/Cmd+S)">Save</button>
+        </div>
+
         <section class="settings-section">
-            <div class="row">
-                <div class="twelve columns">
-                    <!-- General Settings -->
-                    <div class="settings-card">
-                        <h4>General</h4>
-                        <div class="row">
-                            <div class="six columns">
-                                <label for="title">Dashboard Title</label>
-                                <input class="u-full-width" type="text" id="title" value="{{.Title}}">
-                            </div>
-                            <div class="six columns">
-                                <label for="subtitle">Subtitle</label>
-                                <input class="u-full-width" type="text" id="subtitle" value="{{.Subtitle}}">
-                            </div>
+            <!-- Services tab -->
+            <div class="settings-panel" id="tab-services" role="tabpanel" data-panel="services">
+                <div class="services-layout">
+                    <div class="services-main">
+                        <div class="services-toolbar">
+                            <label class="services-search">
+                                <span class="services-search-icon" aria-hidden="true"><i data-lucide="search"></i></span>
+                                <input type="search" id="services-filter" data-no-dirty aria-label="Filter services" placeholder="Filter by name, URL or description">
+                            </label>
+                            <span class="services-summary" id="services-summary"></span>
+                            <span class="toolbar-spacer"></span>
+                            <button type="button" class="btn-ghost" id="toggle-all-sections">Collapse all</button>
+                            <button type="button" class="btn-ghost" onclick="addSection()">+ Section</button>
                         </div>
-                        <div class="row mt-1">
-                            <div class="six columns">
-                                <label>Favicon</label>
-                                <div class="favicon-picker">
-                                    <div class="favicon-preview" id="favicon-preview">
-                                        {{if .Theme.Favicon}}
-                                        <img src="{{.Theme.Favicon}}" alt="Favicon" class="favicon-img">
-                                        {{else}}
-                                        <span class="favicon-placeholder">🌐</span>
-                                        {{end}}
-                                    </div>
-                                    <button type="button" class="button" onclick="openIconPicker('favicon')">Browse Icons</button>
-                                    {{if .Theme.Favicon}}
-                                    <button type="button" class="button favicon-clear-btn" onclick="clearFavicon()">Clear</button>
-                                    {{end}}
-                                </div>
-                                <p class="help-text">Icon displayed in the browser tab</p>
-                            </div>
+                        <div id="services-list" class="services-list">
+                            <!-- Populated by JavaScript -->
                         </div>
                     </div>
+                    <aside class="edit-panel" id="service-panel" aria-label="Edit service" hidden>
+                        <!-- Populated by JavaScript -->
+                    </aside>
+                </div>
+            </div>
 
-                    <!-- Theme and Layout Settings Row -->
-                    <div class="row settings-row">
-                        <div class="six columns">
-                            <!-- Theme Settings -->
-                            <div class="settings-card">
-                                <h4>Theme</h4>
-                                <div class="row">
-                                    <div class="four columns">
-                                        <label for="primaryColor">Primary Color</label>
-                                        <input class="u-full-width" type="color" id="primaryColor" value="{{.Theme.PrimaryColor}}">
-                                    </div>
-                                    <div class="four columns">
-                                        <label for="secondaryColor">Secondary Color</label>
-                                        <input class="u-full-width" type="color" id="secondaryColor" value="{{.Theme.SecondaryColor}}">
-                                    </div>
-                                    <div class="four columns">
-                                        <label for="bgColor">Background</label>
-                                        <input class="u-full-width" type="color" id="bgColor" value="{{.Theme.BackgroundColor}}">
-                                    </div>
-                                </div>
-                                <div class="row">
-                                    <div class="four columns">
-                                        <label for="cardColor">Card Color</label>
-                                        <input class="u-full-width" type="color" id="cardColor" value="{{.Theme.CardColor}}">
-                                    </div>
-                                    <div class="four columns">
-                                        <label for="textColor">Text Color</label>
-                                        <input class="u-full-width" type="color" id="textColor" value="{{.Theme.TextColor}}">
-                                    </div>
-                                </div>
-                                <div class="row">
-                                    <div class="six columns">
-                                        <label for="fontFamily">Font Family</label>
-                                        <select class="u-full-width" id="fontFamily">
-                                            <option value="system" {{if eq .Theme.FontFamily "system"}}selected{{end}}>System Default</option>
-                                            <option value="Arial" {{if eq .Theme.FontFamily "Arial"}}selected{{end}}>Arial</option>
-                                            <option value="Helvetica" {{if eq .Theme.FontFamily "Helvetica"}}selected{{end}}>Helvetica</option>
-                                            <option value="Georgia" {{if eq .Theme.FontFamily "Georgia"}}selected{{end}}>Georgia</option>
-                                            <option value="Times New Roman" {{if eq .Theme.FontFamily "Times New Roman"}}selected{{end}}>Times New Roman</option>
-                                            <option value="Courier New" {{if eq .Theme.FontFamily "Courier New"}}selected{{end}}>Courier New</option>
-                                            <option value="Verdana" {{if eq .Theme.FontFamily "Verdana"}}selected{{end}}>Verdana</option>
-                                            <option value="Trebuchet MS" {{if eq .Theme.FontFamily "Trebuchet MS"}}selected{{end}}>Trebuchet MS</option>
-                                            <option value="Impact" {{if eq .Theme.FontFamily "Impact"}}selected{{end}}>Impact</option>
-                                            <option value="custom">Custom Google Font...</option>
-                                        </select>
-                                        <p class="help-text">Choose a web-safe font or use a custom Google Font</p>
-                                    </div>
-                                    <div class="six columns">
-                                        <label for="customFont">Custom Google Font</label>
-                                        <input class="u-full-width" type="text" id="customFont" placeholder="Enter Google Font name (e.g., Roboto, Inter)">
-                                        <p class="help-text">Font will be downloaded and saved for offline use</p>
-                                    </div>
-                                </div>
+            <!-- Widgets tab -->
+            <div class="settings-panel" id="tab-widgets" role="tabpanel" data-panel="widgets" hidden>
+                <div class="services-layout">
+                    <div class="services-main">
+                        <div class="services-toolbar">
+                            <span class="services-summary" id="widgets-summary"></span>
+                            <span class="toolbar-spacer"></span>
+                            <div class="menu-wrap">
+                                <button type="button" class="btn-ghost" id="add-widget-button" aria-haspopup="menu" aria-expanded="false" aria-controls="add-widget-menu">+ Widget</button>
+                                <div class="menu" id="add-widget-menu" role="menu" aria-label="Widget type" hidden></div>
                             </div>
                         </div>
-                        <div class="six columns">
-                            <!-- Layout Settings -->
-                            <div class="settings-card">
+                        <p class="widgets-intro">Widgets appear in this order in the dashboard's widget column. Header widgets start a new group.</p>
+                        <div class="svc-section widgets-list" id="widgets-list">
+                            <!-- Populated by JavaScript -->
+                        </div>
+                    </div>
+                    <aside class="edit-panel" id="widget-panel" aria-label="Edit widget" hidden>
+                        <!-- Populated by JavaScript -->
+                    </aside>
+                </div>
+            </div>
+
+            <!-- Appearance tab -->
+            <div class="settings-panel" id="tab-appearance" role="tabpanel" data-panel="appearance" hidden>
+                <div class="form-stack">
+                    <section class="form-card">
+                        <header class="form-card-head">
+                            <h4>Colors</h4>
+                            <p>Changes show on this page as you pick them. Save to apply them to the dashboard.</p>
+                        </header>
+                        <div class="form-card-body color-grid">
+                            <div class="color-field">
+                                <label class="field-label" for="primaryColorHex">Primary</label>
+                                <div class="color-control">
+                                    <input type="color" id="primaryColor" value="{{.Theme.PrimaryColor}}" aria-label="Primary picker">
+                                    <input type="text" id="primaryColorHex" class="color-hex" value="{{.Theme.PrimaryColor}}" maxlength="7" spellcheck="false" autocomplete="off">
+                                </div>
+                                <span class="field-hint">Buttons, links and highlights</span>
+                            </div>
+                            <div class="color-field">
+                                <label class="field-label" for="secondaryColorHex">Secondary</label>
+                                <div class="color-control">
+                                    <input type="color" id="secondaryColor" value="{{.Theme.SecondaryColor}}" aria-label="Secondary picker">
+                                    <input type="text" id="secondaryColorHex" class="color-hex" value="{{.Theme.SecondaryColor}}" maxlength="7" spellcheck="false" autocomplete="off">
+                                </div>
+                                <span class="field-hint">Headings and widget titles</span>
+                            </div>
+                            <div class="color-field">
+                                <label class="field-label" for="bgColorHex">Background</label>
+                                <div class="color-control">
+                                    <input type="color" id="bgColor" value="{{.Theme.BackgroundColor}}" aria-label="Background picker">
+                                    <input type="text" id="bgColorHex" class="color-hex" value="{{.Theme.BackgroundColor}}" maxlength="7" spellcheck="false" autocomplete="off">
+                                </div>
+                                <span class="field-hint">Page background</span>
+                            </div>
+                            <div class="color-field">
+                                <label class="field-label" for="cardColorHex">Cards</label>
+                                <div class="color-control">
+                                    <input type="color" id="cardColor" value="{{.Theme.CardColor}}" aria-label="Cards picker">
+                                    <input type="text" id="cardColorHex" class="color-hex" value="{{.Theme.CardColor}}" maxlength="7" spellcheck="false" autocomplete="off">
+                                </div>
+                                <span class="field-hint">Service cards and panels</span>
+                            </div>
+                            <div class="color-field">
+                                <label class="field-label" for="textColorHex">Text</label>
+                                <div class="color-control">
+                                    <input type="color" id="textColor" value="{{.Theme.TextColor}}" aria-label="Text picker">
+                                    <input type="text" id="textColorHex" class="color-hex" value="{{.Theme.TextColor}}" maxlength="7" spellcheck="false" autocomplete="off">
+                                </div>
+                                <span class="field-hint">Body text and descriptions</span>
+                            </div>
+                        </div>
+                    </section>
+
+                    <div class="form-row">
+                        <section class="form-card">
+                            <header class="form-card-head">
+                                <h4>Font</h4>
+                            </header>
+                            <div class="form-card-body">
+                                <label class="field">
+                                    <span class="field-label">Font family</span>
+                                    <select id="fontFamily">
+                                    <option value="system" {{if eq .Theme.FontFamily "system"}}selected{{end}}>System default</option>
+                                    <option value="Arial" {{if eq .Theme.FontFamily "Arial"}}selected{{end}}>Arial</option>
+                                    <option value="Helvetica" {{if eq .Theme.FontFamily "Helvetica"}}selected{{end}}>Helvetica</option>
+                                    <option value="Georgia" {{if eq .Theme.FontFamily "Georgia"}}selected{{end}}>Georgia</option>
+                                    <option value="Times New Roman" {{if eq .Theme.FontFamily "Times New Roman"}}selected{{end}}>Times New Roman</option>
+                                    <option value="Courier New" {{if eq .Theme.FontFamily "Courier New"}}selected{{end}}>Courier New</option>
+                                    <option value="Verdana" {{if eq .Theme.FontFamily "Verdana"}}selected{{end}}>Verdana</option>
+                                    <option value="Trebuchet MS" {{if eq .Theme.FontFamily "Trebuchet MS"}}selected{{end}}>Trebuchet MS</option>
+                                    <option value="Impact" {{if eq .Theme.FontFamily "Impact"}}selected{{end}}>Impact</option>
+                                    <option value="custom">Google Font…</option>
+                                    </select>
+                                </label>
+                                <label class="field" id="custom-font-field" hidden>
+                                    <span class="field-label">Google Font name</span>
+                                    <input type="text" id="customFont" placeholder="e.g. Inter, Roboto, JetBrains Mono" spellcheck="false">
+                                    <span class="field-hint">Must match the name on Google Fonts. It's downloaded on save and kept for offline use.</span>
+                                </label>
+                                <p class="font-sample" id="font-sample">The quick brown fox jumps over the lazy dog · 0123456789</p>
+                            </div>
+                        </section>
+
+                        <section class="form-card">
+                            <header class="form-card-head">
                                 <h4>Layout</h4>
-                                <div class="row">
-                                    <div class="twelve columns">
-                                        <label>Column Distribution</label>
-                                        <div class="layout-slider-container">
-                                            <span class="layout-label">Widgets: <span id="widgetColsLabel">{{if .Layout.WidgetColumns}}{{.Layout.WidgetColumns}}{{else}}4{{end}}</span></span>
-                                            <input type="range" id="layoutSlider" min="2" max="6" value="{{if .Layout.WidgetColumns}}{{.Layout.WidgetColumns}}{{else}}4{{end}}" class="layout-slider">
-                                            <span class="layout-label">Services: <span id="serviceColsLabel">{{if .Layout.ServiceColumns}}{{.Layout.ServiceColumns}}{{else}}8{{end}}</span></span>
-                                        </div>
-                                        <p class="help-text">Adjust the width ratio between widgets and services columns (total: 12)</p>
-                                    </div>
+                            </header>
+                            <div class="form-card-body">
+                                <div class="layout-preview" aria-hidden="true">
+                                    <div class="lp-widgets" id="lp-widgets"><span></span><span></span><span></span></div>
+                                    <div class="lp-services" id="lp-services"></div>
                                 </div>
-                                <div class="row mt-1-5">
-                                    <div class="twelve columns">
-                                        <label>Service Cards Per Row</label>
-                                        <div class="layout-slider-container">
-                                            <span class="layout-label"><span id="cardsPerRowLabel">{{if .Layout.CardsPerRow}}{{.Layout.CardsPerRow}}{{else}}3{{end}}</span> cards</span>
-                                            <input type="range" id="cardsPerRowSlider" min="1" max="5" value="{{if .Layout.CardsPerRow}}{{.Layout.CardsPerRow}}{{else}}3{{end}}" class="layout-slider">
-                                        </div>
-                                        <p class="help-text">Number of service cards displayed per row</p>
+                                <div class="field">
+                                    <label class="field-label" for="layoutSlider">Widget column width</label>
+                                    <div class="layout-slider-container">
+                                        <span class="layout-label">Widgets <span id="widgetColsLabel">{{if .Layout.WidgetColumns}}{{.Layout.WidgetColumns}}{{else}}4{{end}}</span></span>
+                                        <input type="range" id="layoutSlider" min="2" max="6" value="{{if .Layout.WidgetColumns}}{{.Layout.WidgetColumns}}{{else}}4{{end}}" class="layout-slider">
+                                        <span class="layout-label">Services <span id="serviceColsLabel">{{if .Layout.ServiceColumns}}{{.Layout.ServiceColumns}}{{else}}8{{end}}</span></span>
                                     </div>
+                                    <span class="field-hint">Out of 12 columns. On screens under 1000px both columns stack.</span>
+                                </div>
+                                <div class="field">
+                                    <span class="field-label">Service cards per row</span>
+                                    <div id="cards-per-row"></div>
+                                    <input type="hidden" id="cardsPerRowSlider" value="{{if .Layout.CardsPerRow}}{{.Layout.CardsPerRow}}{{else}}3{{end}}">
                                 </div>
                             </div>
-                        </div>
-                    </div>
-
-                    <!-- Services Editor -->
-                    <div class="settings-card">
-                        <h4>Services</h4>
-                        <div id="services-editor">
-                            <!-- Populated by JavaScript -->
-                        </div>
-                        <div class="row settings-card-footer">
-                            <button class="button" onclick="addSection()">+ Add Section</button>
-                        </div>
-                    </div>
-
-                    <!-- Widgets Editor -->
-                    <div class="settings-card">
-                        <h4>Widgets</h4>
-                        <div id="widgets-editor">
-                            <!-- Populated by JavaScript -->
-                        </div>
-                        <div class="row settings-card-footer">
-                            <button class="button" onclick="addWidget()">+ Add Widget</button>
-                        </div>
-                    </div>
-
-                    <!-- Actions -->
-                    <div class="row settings-actions">
-                        <div class="twelve columns">
-                            <button class="button button-primary" onclick="saveConfig()">💾 Save Configuration</button>
-                            <button class="button ml-1" onclick="cleanUnusedAssets()">🧹 Clean Unused Assets</button>
-                            <span id="save-status"></span>
-                        </div>
+                        </section>
                     </div>
                 </div>
             </div>
+
+            <!-- General tab -->
+            <div class="settings-panel" id="tab-general" role="tabpanel" data-panel="general" hidden>
+                <div class="form-stack">
+                    <section class="form-card">
+                        <header class="form-card-head">
+                            <h4>Dashboard</h4>
+                        </header>
+                        <div class="form-card-body form-grid-2">
+                            <label class="field">
+                                <span class="field-label">Title</span>
+                                <input type="text" id="title" value="{{.Title}}" placeholder="e.g. Home Lab">
+                            </label>
+                            <label class="field">
+                                <span class="field-label">Subtitle (optional)</span>
+                                <input type="text" id="subtitle" value="{{.Subtitle}}" placeholder="Shown under the title">
+                            </label>
+                        </div>
+                    </section>
+
+                    <section class="form-card">
+                        <header class="form-card-head">
+                            <h4>Favicon</h4>
+                            <p>The icon shown in the browser tab.</p>
+                        </header>
+                        <div class="form-card-body">
+                            <div class="icon-current favicon-picker">
+                                <span class="svc-tile favicon-preview" id="favicon-preview" aria-hidden="true">
+                                    {{if .Theme.Favicon}}<img src="{{.Theme.Favicon}}" alt="" class="favicon-img">{{else}}<span class="favicon-placeholder">🌐</span>{{end}}
+                                </span>
+                                <span class="icon-current-path" id="favicon-path">{{if .Theme.Favicon}}{{.Theme.Favicon}}{{else}}No favicon set{{end}}</span>
+                                <button type="button" class="btn-ghost" onclick="openIconPicker('favicon')">Browse</button>
+                                <button type="button" class="btn-ghost favicon-clear-btn" onclick="clearFavicon()" {{if not .Theme.Favicon}}hidden{{end}}>Clear</button>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="form-card">
+                        <header class="form-card-head">
+                            <h4>Maintenance</h4>
+                            <p>Delete downloaded fonts and icons that no service, widget or theme setting uses anymore.</p>
+                        </header>
+                        <div class="form-card-body">
+                            <div>
+                                <button type="button" class="btn-ghost" onclick="cleanUnusedAssets()">Clean unused assets</button>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            </div>
         </section>
+
+        <div class="toast" id="toast" role="status" aria-live="polite" hidden>
+            <span class="toast-msg" id="toast-msg"></span>
+            <button type="button" class="btn-ghost toast-undo" id="toast-undo" hidden>Undo</button>
+            <button type="button" class="toast-close" id="toast-close" aria-label="Dismiss">&times;</button>
+        </div>
 
         <!-- Footer -->
         <footer class="footer">
@@ -247,6 +318,9 @@
     <script>lucide.createIcons();</script>
     <script src="/static/js/utils.js"></script>
     <script src="/static/js/icon-picker.js"></script>
+    <script src="/static/js/editor-ui.js"></script>
+    <script src="/static/js/services-editor.js"></script>
+    <script src="/static/js/widgets-editor.js"></script>
     <script src="/static/js/settings.js"></script>
 </body>
 </html>

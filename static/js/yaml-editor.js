@@ -42,6 +42,12 @@ document.addEventListener('DOMContentLoaded', function() {
             lineNumbers.scrollTop = this.scrollTop;
         });
     }
+
+    // The settings page links here as /#yaml to open the raw editor directly.
+    if (window.location.hash === '#yaml') {
+        history.replaceState(null, '', window.location.pathname);
+        openYamlModal();
+    }
 });
 
 function updateLineNumbers() {

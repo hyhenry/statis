@@ -266,6 +266,9 @@ statis/
 │   └── js/
 │       ├── widgets.js   # Widget initialization and rendering
 │       ├── settings.js  # Settings UI, form handling
+│       ├── editor-ui.js # Shared helpers for the settings editors
+│       ├── services-editor.js # Services list, edit panel, drag-and-drop
+│       ├── widgets-editor.js # Widgets list and per-type edit panel
 │       ├── icon-picker.js # Icon picker module
 │       ├── yaml-editor.js # YAML editor modal
 │       └── utils.js     # Shared utilities
@@ -277,7 +280,7 @@ statis/
 
 1. Add handler function in `internal/widgets.go` (for widgets that need a proxy)
 2. Add initialization in `static/js/widgets.js`
-3. Add to widget type dropdown in `static/js/settings.js`
+3. Add the type and its fields to `WIDGET_TYPES` in `static/js/widgets-editor.js`
 
 ## API Endpoints
 

@@ -101,16 +101,6 @@
 /* Responsive adjustments */
 
 @media (max-width: 1000px) {
-    .settings-row {
-        flex-direction: column;
-        gap: 0;
-    }
-
-    .settings-row > .columns {
-        width: 100%;
-        margin-bottom: 1.25rem;
-    }
-
     .layout-row {
         display: flex;
         flex-direction: column;
@@ -147,16 +137,6 @@
 
     .header .button {
         padding: 0 15px;
-    }
-}
-
-@media (min-width: 1000px) {
-    #services-editor {
-        grid-template-columns: repeat(2, 1fr);
-    }
-
-    #widgets-editor {
-        grid-template-columns: repeat(2, 1fr);
     }
 }
 

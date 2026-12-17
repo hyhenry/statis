@@ -1,374 +1,250 @@
-// Settings page functionality
+// Settings page: tabs, unsaved-change tracking, theme/layout forms and saving.
+// The services and widgets editors live in services-editor.js and widgets-editor.js.
 
 let currentConfig = null;
+let isDirty = false;
+let toastTimer = null;
 
 document.addEventListener('DOMContentLoaded', async function() {
+    initTabs();
+    initDirtyTracking();
+    initToast();
     await loadConfig();
-    renderServicesEditor();
-    renderWidgetsEditor();
+    if (!currentConfig) return;
+    initServicesEditor();
+    initWidgetsEditor();
     initializeFontPicker();
     initializeLayoutSlider();
+    initThemeColors();
 });
 
 async function loadConfig() {
     try {
         const response = await fetch('/api/config');
+        if (!response.ok) throw new Error(await response.text());
         currentConfig = await response.json();
+        currentConfig.services = currentConfig.services || [];
+        currentConfig.widgets = currentConfig.widgets || [];
+        currentConfig.services.forEach((s) => { s.items = s.items || []; });
     } catch (error) {
         console.error('Failed to load config:', error);
-        alert('Failed to load configuration');
+        showToast('Could not load the configuration. Reload the page to try again.', { error: true });
     }
 }
+
+// ---------- Tabs ----------
+
+function initTabs() {
+    const tabs = Array.from(document.querySelectorAll('.settings-tab'));
+    const names = tabs.map((t) => t.dataset.tab);
+
+    tabs.forEach((tab, i) => {
+        tab.addEventListener('click', () => showTab(tab.dataset.tab, true));
+        tab.addEventListener('keydown', (e) => {
+            if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+            const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+            showTab(next.dataset.tab, true);
+            next.focus();
+        });
+    });
+
+    window.addEventListener('hashchange', () => showTab(location.hash.slice(1), false));
+    showTab(location.hash.slice(1), false);
+
+    function showTab(name, updateHash) {
+        if (!names.includes(name)) name = names[0];
+        tabs.forEach((tab) => {
+            const active = tab.dataset.tab === name;
+            tab.classList.toggle('active', active);
+            tab.setAttribute('aria-selected', String(active));
+            tab.tabIndex = active ? 0 : -1;
+        });
+        document.querySelectorAll('.settings-panel').forEach((panel) => {
+            panel.hidden = panel.dataset.panel !== name;
+        });
+        if (updateHash) history.replaceState(null, '', '#' + name);
+    }
+    window.showSettingsTab = (name) => showTab(name, true);
+}
+
+// ---------- Unsaved changes ----------
+
+function markDirty() {
+    if (isDirty) return;
+    isDirty = true;
+    updateSaveBar();
+}
+
+function clearDirty() {
+    isDirty = false;
+    updateSaveBar();
+}
+
+function updateSaveBar() {
+    const bar = document.getElementById('save-bar');
+    bar.dataset.state = isDirty ? 'dirty' : 'clean';
+    document.getElementById('save-bar-text').textContent = isDirty ? 'Unsaved changes' : 'All changes saved to config.yaml';
+}
+
+function initDirtyTracking() {
+    // Any edit inside the settings forms counts, except fields marked data-no-dirty (the filter box).
+    const root = document.querySelector('.settings-section');
+    const onEdit = (e) => {
+        if (e.target.hasAttribute && e.target.hasAttribute('data-no-dirty')) return;
+        if (e.target.type === 'file') return;
+        markDirty();
+    };
+    root.addEventListener('input', onEdit);
+    root.addEventListener('change', onEdit);
+
+    window.addEventListener('beforeunload', (e) => {
+        if (!isDirty) return;
+        e.preventDefault();
+        e.returnValue = '';
+    });
+
+    document.addEventListener('keydown', (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+            e.preventDefault();
+            saveConfig();
+        }
+    });
+
+    // Capture phase, so this runs before the icon picker's own Escape handler closes it.
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        const picker = document.getElementById('icon-picker-modal');
+        if (picker && picker.style.display !== 'none') return;
+        if (!document.getElementById('add-widget-menu').hidden) return;
+        if (servicesUI.selected) closeServiceItemEditor();
+        if (widgetsUI.selected) closeWidgetPanel();
+    }, true);
+}
+
+function discardChanges() {
+    if (!confirm('Discard all unsaved changes?')) return;
+    isDirty = false;
+    window.location.reload();
+}
+
+// ---------- Toast ----------
+
+function initToast() {
+    document.getElementById('toast-close').addEventListener('click', hideToast);
+}
+
+// showToast('Deleted Plex', { undo: () => ..., error: false })
+function showToast(message, options = {}) {
+    const toast = document.getElementById('toast');
+    const undoBtn = document.getElementById('toast-undo');
+    document.getElementById('toast-msg').textContent = message;
+    toast.classList.toggle('toast-error', !!options.error);
+    undoBtn.hidden = !options.undo;
+    undoBtn.onclick = options.undo ? () => {
+        options.undo();
+        markDirty();
+        hideToast();
+    } : null;
+    toast.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, options.error ? 9000 : 6000);
+}
+
+function hideToast() {
+    clearTimeout(toastTimer);
+    document.getElementById('toast').hidden = true;
+}
+
+// ---------- Layout and font ----------
 
 function initializeLayoutSlider() {
     const slider = document.getElementById('layoutSlider');
     const widgetLabel = document.getElementById('widgetColsLabel');
     const serviceLabel = document.getElementById('serviceColsLabel');
-    const cardsSlider = document.getElementById('cardsPerRowSlider');
-    const cardsLabel = document.getElementById('cardsPerRowLabel');
+    const cardsInput = document.getElementById('cardsPerRowSlider');
+    const cardsHost = document.getElementById('cards-per-row');
 
-    // Ensure layout exists in config
     if (!currentConfig.layout) {
         currentConfig.layout = { widget_columns: 4, service_columns: 8, cards_per_row: 3 };
     }
 
-    // Column distribution slider
-    if (slider) {
-        slider.value = currentConfig.layout.widget_columns || 4;
-        updateLayoutLabels();
+    slider.value = currentConfig.layout.widget_columns || 4;
+    cardsInput.value = currentConfig.layout.cards_per_row || 3;
 
-        slider.addEventListener('input', updateLayoutLabels);
-        slider.addEventListener('change', function() {
-            currentConfig.layout.widget_columns = parseInt(this.value);
-            currentConfig.layout.service_columns = 12 - parseInt(this.value);
-        });
-    }
+    const update = () => {
+        const widgetCols = parseInt(slider.value, 10);
+        const cards = parseInt(cardsInput.value, 10);
+        widgetLabel.textContent = widgetCols;
+        serviceLabel.textContent = 12 - widgetCols;
+        currentConfig.layout.widget_columns = widgetCols;
+        currentConfig.layout.service_columns = 12 - widgetCols;
+        currentConfig.layout.cards_per_row = cards;
+        renderLayoutPreview(widgetCols, cards);
+    };
 
-    // Cards per row slider
-    if (cardsSlider) {
-        cardsSlider.value = currentConfig.layout.cards_per_row || 3;
-        if (cardsLabel) cardsLabel.textContent = cardsSlider.value;
+    const drawCards = () => {
+        const current = String(cardsInput.value);
+        cardsHost.replaceChildren(segmented('Service cards per row',
+            ['1', '2', '3', '4', '5'].map((n) => [n, n]), current, (n) => {
+                cardsInput.value = n;
+                markDirty();
+                drawCards();
+                update();
+            }));
+    };
 
-        cardsSlider.addEventListener('input', function() {
-            if (cardsLabel) cardsLabel.textContent = this.value;
-        });
-        cardsSlider.addEventListener('change', function() {
-            currentConfig.layout.cards_per_row = parseInt(this.value);
-        });
-    }
-
-    function updateLayoutLabels() {
-        if (slider && widgetLabel && serviceLabel) {
-            const widgetCols = parseInt(slider.value);
-            widgetLabel.textContent = widgetCols;
-            serviceLabel.textContent = 12 - widgetCols;
-        }
-    }
+    slider.addEventListener('input', update);
+    drawCards();
+    update();
 }
+
+// A small sketch of the dashboard: the widget column, then a grid of service cards.
+function renderLayoutPreview(widgetCols, cardsPerRow) {
+    const widgets = document.getElementById('lp-widgets');
+    const services = document.getElementById('lp-services');
+    widgets.style.flex = String(widgetCols);
+    services.style.flex = String(12 - widgetCols);
+    services.style.gridTemplateColumns = `repeat(${cardsPerRow}, minmax(0, 1fr))`;
+    services.replaceChildren(...Array.from({ length: cardsPerRow * 2 }, () => document.createElement('span')));
+}
+
+const PRESET_FONTS = ['system', 'Arial', 'Helvetica', 'Georgia', 'Times New Roman', 'Courier New', 'Verdana', 'Trebuchet MS', 'Impact'];
+const SYSTEM_FONT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
 
 function initializeFontPicker() {
     const fontSelect = document.getElementById('fontFamily');
     const customFontInput = document.getElementById('customFont');
+    const customField = document.getElementById('custom-font-field');
+    const sample = document.getElementById('font-sample');
 
-    // Check if current font is a custom one
     const currentFont = currentConfig.theme.font_family || 'system';
-    const predefinedFonts = ['system', 'Arial', 'Helvetica', 'Georgia', 'Times New Roman', 'Courier New', 'Verdana', 'Trebuchet MS', 'Impact'];
-
-    if (!predefinedFonts.includes(currentFont)) {
-        // It's a custom font
+    if (!PRESET_FONTS.includes(currentFont)) {
         fontSelect.value = 'custom';
         customFontInput.value = currentFont;
-        customFontInput.disabled = false;
     } else {
-        customFontInput.disabled = true;
+        fontSelect.value = currentFont;
     }
 
-    // Add event listener to enable/disable custom font input
-    fontSelect.addEventListener('change', function() {
-        if (this.value === 'custom') {
-            customFontInput.disabled = false;
-            customFontInput.focus();
-        } else {
-            customFontInput.disabled = true;
-            customFontInput.value = '';
-        }
+    // The sample uses the font if this browser has it: presets, the saved
+    // Google Font, or one installed locally. Others fall back to sans-serif.
+    const update = () => {
+        const custom = fontSelect.value === 'custom';
+        customField.hidden = !custom;
+        const name = custom ? customFontInput.value.trim() : fontSelect.value;
+        sample.style.fontFamily = name === 'system' || !name ? SYSTEM_FONT_STACK : `"${name}", ${SYSTEM_FONT_STACK}`;
+    };
+
+    fontSelect.addEventListener('change', () => {
+        if (fontSelect.value === 'custom') customFontInput.focus();
+        else customFontInput.value = '';
+        update();
     });
+    customFontInput.addEventListener('input', update);
+    update();
 }
 
-function renderServicesEditor() {
-    const container = document.getElementById('services-editor');
-    container.innerHTML = '';
+// ---------- Theme and title ----------
 
-    currentConfig.services.forEach((section, sectionIndex) => {
-        const sectionEl = document.createElement('div');
-        sectionEl.className = 'section-editor-card';
-        sectionEl.innerHTML = `
-            <div class="section-editor-header">
-                <input type="text" value="${escapeHtml(section.name)}"
-                    placeholder="Section Name"
-                    onchange="updateSectionName(${sectionIndex}, this.value)"
-                    class="section-name-input">
-                <button class="button remove-btn" onclick="removeSection(${sectionIndex})">Remove</button>
-            </div>
-            <div class="section-items-scroll" id="section-${sectionIndex}-items">
-                ${section.items.map((item, itemIndex) => renderItemEditor(sectionIndex, itemIndex, item)).join('')}
-            </div>
-            <button class="button add-item-btn" onclick="addItem(${sectionIndex})">+ Add Service</button>
-        `;
-        container.appendChild(sectionEl);
-    });
-}
-
-function renderItemEditor(sectionIndex, itemIndex, item) {
-    const iconPreview = item.icon
-        ? `<img src="${escapeHtml(item.icon)}" class="icon-preview" alt="icon">`
-        : '';
-    return `
-        <div class="service-item-editor">
-            <div class="row">
-                <div class="three columns">
-                    <label>Name</label>
-                    <input type="text" class="u-full-width" value="${escapeHtml(item.name)}"
-                        onchange="updateItem(${sectionIndex}, ${itemIndex}, 'name', this.value)">
-                </div>
-                <div class="four columns">
-                    <label>URL</label>
-                    <input type="url" class="u-full-width" value="${escapeHtml(item.url)}"
-                        onchange="updateItem(${sectionIndex}, ${itemIndex}, 'url', this.value)">
-                </div>
-                <div class="four columns">
-                    <label>Description</label>
-                    <input type="text" class="u-full-width" value="${escapeHtml(item.description || '')}"
-                        onchange="updateItem(${sectionIndex}, ${itemIndex}, 'description', this.value)">
-                </div>
-                <div class="one column">
-                    <label>&nbsp;</label>
-                    <button class="header-icon-btn" onclick="removeItem(${sectionIndex}, ${itemIndex})">❌</button>
-                </div>
-            </div>
-            <div class="row">
-                <div class="three columns">
-                    <label>Icon (emoji)</label>
-                    <input type="text" class="u-full-width" value="${escapeHtml(item.icon_text || '')}"
-                        onchange="updateItem(${sectionIndex}, ${itemIndex}, 'icon_text', this.value)">
-                </div>
-                <div class="nine columns">
-                    <label>Icon Image</label>
-                    <div class="icon-input-group">
-                        ${iconPreview}
-                        <input type="text" id="icon-${sectionIndex}-${itemIndex}" value="${escapeHtml(item.icon || '')}"
-                            onchange="updateItem(${sectionIndex}, ${itemIndex}, 'icon', this.value)" placeholder="Icon path or URL">
-                        <button class="button" onclick="openIconPicker(${sectionIndex}, ${itemIndex})">Browse</button>
-                    </div>
-                </div>
-            </div>
-        </div>
-    `;
-}
-
-function renderWidgetsEditor() {
-    const container = document.getElementById('widgets-editor');
-    container.innerHTML = '';
-
-    currentConfig.widgets.forEach((widget, index) => {
-        const widgetEl = document.createElement('div');
-        widgetEl.className = 'widget-editor-card';
-
-        const configPairs = Object.entries(widget.config || {})
-            .map(([k, v]) => `${k}: ${v}`)
-            .join('\n');
-
-        const template = widgetConfigTemplates[widget.type] || { hasConfig: true, placeholder: '' };
-        const hasConfig = template.hasConfig;
-        const placeholder = template.placeholder || '';
-
-        widgetEl.innerHTML = `
-            <div class="widget-editor-header">
-                <h5>${escapeHtml(widget.title || 'Widget')}</h5>
-                <button class="button remove-btn" onclick="removeWidget(${index})">Remove</button>
-            </div>
-            <div class="row">
-                <div class="four columns">
-                    <label>Type</label>
-                    <select class="u-full-width" onchange="updateWidget(${index}, 'type', this.value)">
-                        <option value="clock" ${widget.type === 'clock' ? 'selected' : ''}>Clock</option>
-                        <option value="uptime-kuma" ${widget.type === 'uptime-kuma' ? 'selected' : ''}>Uptime Kuma</option>
-                        <option value="rss" ${widget.type === 'rss' ? 'selected' : ''}>RSS Feed</option>
-                        <option value="iframe" ${widget.type === 'iframe' ? 'selected' : ''}>iFrame</option>
-                        <option value="header" ${widget.type === 'header' ? 'selected' : ''}>Header</option>
-                        <option value="system-stats" ${widget.type === 'system-stats' ? 'selected' : ''}>System Stats</option>
-                        <option value="truenas-scale" ${widget.type === 'truenas-scale' ? 'selected' : ''}>TrueNAS SCALE</option>
-                    </select>
-                </div>
-                <div class="eight columns">
-                    <label>Title</label>
-                    <input type="text" class="u-full-width" value="${escapeHtml(widget.title)}"
-                        onchange="updateWidget(${index}, 'title', this.value)">
-                </div>
-            </div>
-            <div class="row">
-                <div class="twelve columns">
-                    <label>Config (key: value, one per line)${!hasConfig ? ' - No configuration needed' : ''}</label>
-                    <textarea class="u-full-width" rows="3"
-                        onchange="updateWidgetConfig(${index}, this.value)"
-                        placeholder="${escapeHtml(placeholder)}"
-                        ${!hasConfig ? 'disabled' : ''}>${escapeHtml(configPairs)}</textarea>
-                </div>
-            </div>
-        `;
-        container.appendChild(widgetEl);
-    });
-}
-
-// Section operations
-function addSection() {
-    currentConfig.services.push({
-        name: 'New Section',
-        items: []
-    });
-    renderServicesEditor();
-}
-
-function removeSection(index) {
-    if (confirm('Remove this section and all its services?')) {
-        currentConfig.services.splice(index, 1);
-        renderServicesEditor();
-        }
-}
-
-function updateSectionName(index, value) {
-    currentConfig.services[index].name = value;
-}
-
-// Item operations
-function addItem(sectionIndex) {
-    currentConfig.services[sectionIndex].items.push({
-        name: 'New Service',
-        url: 'https://',
-        icon: '',
-        icon_name: '',
-        icon_text: '🔗',
-        description: '',
-        target: ''
-    });
-    renderServicesEditor();
-}
-
-function removeItem(sectionIndex, itemIndex) {
-    currentConfig.services[sectionIndex].items.splice(itemIndex, 1);
-    renderServicesEditor();
-}
-
-function updateItem(sectionIndex, itemIndex, field, value) {
-    currentConfig.services[sectionIndex].items[itemIndex][field] = value;
-    // Clear icon_name when icon is set directly via UI to prevent backend from overriding
-    if (field === 'icon') {
-        currentConfig.services[sectionIndex].items[itemIndex].icon_name = '';
-    }
-}
-
-// Widget type configurations
-const widgetConfigTemplates = {
-    'header': {
-        hasConfig: false,
-        defaults: {}
-    },
-    'clock': {
-        hasConfig: false,
-        defaults: {}
-    },
-    'uptime-kuma': {
-        hasConfig: true,
-        defaults: {
-            url: 'http://uptime-kuma:3001',
-            slug: 'status'
-        },
-        placeholder: 'url: http://uptime-kuma:3001\nslug: status'
-    },
-    'rss': {
-        hasConfig: true,
-        defaults: {
-            url: 'https://example.com/feed.xml',
-            items_per_page: '3',
-            refresh: '300'
-        },
-        placeholder: 'url: https://example.com/feed.xml\nitems_per_page: 3\nrefresh: 300'
-    },
-    'iframe': {
-        hasConfig: true,
-        defaults: {
-            url: 'https://example.com',
-            height: '400px'
-        },
-        placeholder: 'url: https://example.com\nheight: 400px'
-    },
-    'system-stats': {
-        hasConfig: false,
-        defaults: {}
-    },
-    'truenas-scale': {
-        hasConfig: true,
-        defaults: {
-            url: 'https://truenas.local',
-            api_key: '',
-            show_system: 'true',
-            show_pools: 'true',
-            show_disks: 'true',
-            show_backups: 'true'
-        },
-        placeholder: 'url: https://truenas.local\napi_key: 1-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nshow_system: true\nshow_pools: true\nshow_disks: true\nshow_backups: true'
-    }
-};
-
-// Widget operations
-function addWidget() {
-    currentConfig.widgets.push({
-        type: 'clock',
-        title: 'New Widget',
-        config: {}
-    });
-    renderWidgetsEditor();
-}
-
-function removeWidget(index) {
-    if (confirm('Remove this widget?')) {
-        currentConfig.widgets.splice(index, 1);
-        renderWidgetsEditor();
-    }
-}
-
-function updateWidget(index, field, value) {
-    currentConfig.widgets[index][field] = value;
-
-    // When changing widget type, update config to appropriate defaults
-    if (field === 'type') {
-        const template = widgetConfigTemplates[value];
-        if (template) {
-            if (template.hasConfig) {
-                // Set default config for widgets that need configuration
-                currentConfig.widgets[index].config = { ...template.defaults };
-            } else {
-                // Clear config for widgets that don't need it
-                currentConfig.widgets[index].config = {};
-            }
-        }
-    }
-
-    renderWidgetsEditor();
-}
-
-function updateWidgetConfig(index, value) {
-    const config = {};
-    value.split('\n').forEach(line => {
-        const [key, ...rest] = line.split(':');
-        if (key && rest.length) {
-            config[key.trim()] = rest.join(':').trim();
-        }
-    });
-    currentConfig.widgets[index].config = config;
-}
-
-// Theme updates - data-driven approach for color inputs
 const themeColorInputs = [
     { id: 'primaryColor', prop: 'primary_color', css: '--primary-color' },
     { id: 'secondaryColor', prop: 'secondary_color', css: '--secondary-color' },
@@ -377,45 +253,81 @@ const themeColorInputs = [
     { id: 'textColor', prop: 'text_color', css: '--text-color' }
 ];
 
-themeColorInputs.forEach(({ id, prop, css }) => {
-    document.getElementById(id)?.addEventListener('change', (e) => {
-        currentConfig.theme[prop] = e.target.value;
-        document.documentElement.style.setProperty(css, e.target.value);
+// Each color has a picker and a hex field kept in sync; both repaint this page live.
+function initThemeColors() {
+    themeColorInputs.forEach(({ id, prop, css }) => {
+        const picker = document.getElementById(id);
+        const hex = document.getElementById(id + 'Hex');
+        const apply = (value) => {
+            currentConfig.theme[prop] = value;
+            document.documentElement.style.setProperty(css, value);
+        };
+
+        picker.addEventListener('input', () => {
+            hex.value = picker.value;
+            hex.classList.remove('invalid');
+            apply(picker.value);
+        });
+        hex.addEventListener('input', () => {
+            let value = hex.value.trim();
+            if (value && !value.startsWith('#')) value = '#' + value;
+            const valid = /^#[0-9a-f]{6}$/i.test(value);
+            hex.classList.toggle('invalid', !valid);
+            if (valid) {
+                picker.value = value.toLowerCase();
+                apply(picker.value);
+            }
+        });
+        hex.addEventListener('blur', () => {
+            hex.value = picker.value;
+            hex.classList.remove('invalid');
+        });
     });
-});
 
-// Title/subtitle updates
-document.getElementById('title')?.addEventListener('change', (e) => {
-    currentConfig.title = e.target.value;
-});
+    document.getElementById('title').addEventListener('input', (e) => { currentConfig.title = e.target.value; });
+    document.getElementById('subtitle').addEventListener('input', (e) => { currentConfig.subtitle = e.target.value; });
+}
 
-document.getElementById('subtitle')?.addEventListener('change', (e) => {
-    currentConfig.subtitle = e.target.value;
-});
 
-// Save configuration
+// ---------- Save ----------
+
 async function saveConfig() {
-    const statusEl = document.getElementById('save-status');
-
-    // Update config from form fields
-    currentConfig.title = document.getElementById('title').value;
-    currentConfig.subtitle = document.getElementById('subtitle').value;
+    if (!currentConfig) return;
 
     // Get font family (either from dropdown or custom input)
     const fontSelect = document.getElementById('fontFamily');
     const customFont = document.getElementById('customFont');
     let fontFamily = fontSelect.value;
 
-    // Validation: if "custom" is selected, custom font field must not be blank
     if (fontSelect.value === 'custom') {
         if (!customFont.value.trim()) {
-            statusEl.textContent = '✗ Please enter a custom font name or select a different font';
-            statusEl.style.color = '#e74c3c';
+            showSettingsTab('appearance');
             customFont.focus();
+            showToast('Enter a custom font name, or pick one of the listed fonts', { error: true });
             return;
         }
         fontFamily = customFont.value.trim();
     }
+
+    const serviceProblems = validateServices();
+    const widgetProblems = validateWidgets();
+    const problems = serviceProblems.concat(widgetProblems);
+    if (problems.length > 0) {
+        const first = problems[0];
+        if (first.widget) {
+            showSettingsTab('widgets');
+            selectWidget(first.widget);
+        } else {
+            showSettingsTab('services');
+            if (first.item) selectServiceItem(first.item);
+        }
+        const more = problems.length > 1 ? ` (and ${problems.length - 1} more)` : '';
+        showToast(`Not saved: ${first.message}${more}`, { error: true });
+        return;
+    }
+
+    currentConfig.title = document.getElementById('title').value;
+    currentConfig.subtitle = document.getElementById('subtitle').value;
 
     currentConfig.theme = {
         primary_color: document.getElementById('primaryColor').value,
@@ -446,94 +358,54 @@ async function saveConfig() {
             body: JSON.stringify(currentConfig)
         });
 
-        if (response.ok) {
-            statusEl.textContent = '✓ Saved!';
-            statusEl.style.color = '#2ecc71';
-            setTimeout(() => { statusEl.textContent = ''; }, 3000);
-        } else {
+        if (!response.ok) {
             const errorText = await response.text();
             throw new Error(errorText || 'Save failed');
         }
+        clearDirty();
+        showToast('Saved to config.yaml');
     } catch (error) {
-        statusEl.textContent = '✗ ' + (error.message || 'Save failed');
-        statusEl.style.color = '#e74c3c';
         console.error('Save error:', error);
+        showToast('Not saved: ' + (error.message || 'Save failed'), { error: true });
     }
 }
 
 // Clean unused assets (fonts and icons not currently in use)
 async function cleanUnusedAssets() {
-    const statusEl = document.getElementById('save-status');
-
+    if (isDirty) {
+        // Icons picked since the last save aren't in config.yaml yet and would be deleted.
+        showToast('Save your changes first, so newly picked icons are kept', { error: true });
+        return;
+    }
     if (!confirm('This will delete any downloaded fonts and icons that are not currently being used. Continue?')) {
         return;
     }
 
     try {
-        const response = await fetch('/api/assets/clean-unused', {
-            method: 'DELETE'
-        });
+        const response = await fetch('/api/assets/clean-unused', { method: 'DELETE' });
+        if (!response.ok) throw new Error('Cleanup failed');
 
-        if (response.ok) {
-            const result = await response.json();
-            const total = result.fonts_removed + result.icons_removed;
-
-            if (total === 0) {
-                statusEl.textContent = '✓ No unused assets found';
-            } else {
-                statusEl.textContent = `✓ Removed ${result.fonts_removed} fonts, ${result.icons_removed} icons`;
-            }
-            statusEl.style.color = '#2ecc71';
-            setTimeout(() => { statusEl.textContent = ''; }, 5000);
-        } else {
-            throw new Error('Cleanup failed');
-        }
+        const result = await response.json();
+        const total = result.fonts_removed + result.icons_removed;
+        showToast(total === 0
+            ? 'No unused assets found'
+            : `Removed ${result.fonts_removed} fonts and ${result.icons_removed} icons`);
     } catch (error) {
-        statusEl.textContent = '✗ Cleanup failed';
-        statusEl.style.color = '#e74c3c';
         console.error('Clean unused assets error:', error);
-    }
-}
-
-// Save config silently (without UI feedback)
-async function saveConfigSilently() {
-    try {
-        await fetch('/api/config', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(currentConfig)
-        });
-    } catch (error) {
-        console.error('Save error:', error);
+        showToast('Cleanup failed', { error: true });
     }
 }
 
 // escapeHtml is provided by utils.js
 // IconPicker module is provided by icon-picker.js
 
-// Initialize IconPicker with callbacks
 document.addEventListener('DOMContentLoaded', function() {
     IconPicker.init({
-        onServiceIconSelected: function(sectionIndex, itemIndex, iconPath, iconName) {
-            // Update service icon in config
-            currentConfig.services[sectionIndex].items[itemIndex].icon = iconPath;
-            currentConfig.services[sectionIndex].items[itemIndex].icon_name = iconName;
-
-            // Update the input field
-            const input = document.getElementById(`icon-${sectionIndex}-${itemIndex}`);
-            if (input) {
-                input.value = iconPath;
-            }
-
-            // Re-render to show preview
-            renderServicesEditor();
-        },
+        onServiceIconSelected: applyPickedServiceIcon,
         onFaviconSelected: function(iconPath, iconName) {
-            // Update favicon in config
             currentConfig.theme.favicon = iconPath;
             currentConfig.theme.favicon_name = iconName;
-
-            // Update favicon preview
+            markDirty();
             updateFaviconPreview(iconPath);
         },
         renderServicesEditor: renderServicesEditor
@@ -543,6 +415,7 @@ document.addEventListener('DOMContentLoaded', function() {
     clearFavicon = function() {
         currentConfig.theme.favicon = '';
         currentConfig.theme.favicon_name = '';
+        markDirty();
         updateFaviconPreview('');
     };
 });
@@ -551,4 +424,3 @@ document.addEventListener('DOMContentLoaded', function() {
 function openIconPicker(sectionIndexOrMode, itemIndex) {
     IconPicker.open(sectionIndexOrMode, itemIndex);
 }
-

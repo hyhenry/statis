@@ -83,6 +83,31 @@ const IconPicker = (function() {
             return { ...state };
         },
 
+        // Upload an image file and return the path it is served at (e.g. /icons/foo.png).
+        // Throws an Error with a readable message if the file is rejected.
+        upload: async function(file) {
+            const allowedTypes = ['image/svg+xml', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+            const allowedExts = ['.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp'];
+            const ext = '.' + file.name.split('.').pop().toLowerCase();
+
+            if (!allowedTypes.includes(file.type) && !allowedExts.includes(ext)) {
+                throw new Error('Invalid file type. Allowed: SVG, PNG, JPG, GIF, WebP');
+            }
+            if (file.size > 5 * 1024 * 1024) {
+                throw new Error('File too large. Maximum size is 5MB.');
+            }
+
+            const formData = new FormData();
+            formData.append('icon', file);
+            const response = await fetch('/api/icons/upload', { method: 'POST', body: formData });
+            if (!response.ok) {
+                const errorText = await response.text();
+                throw new Error(errorText || 'Upload failed');
+            }
+            const result = await response.json();
+            return result.path;
+        },
+
         // Private: Setup event listeners
         _setupEventListeners: function() {
             const self = this;
@@ -299,43 +324,13 @@ const IconPicker = (function() {
                 return;
             }
 
-            // Validate file type
-            const allowedTypes = ['image/svg+xml', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'];
-            const allowedExts = ['.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp'];
-            const ext = '.' + file.name.split('.').pop().toLowerCase();
-
-            if (!allowedTypes.includes(file.type) && !allowedExts.includes(ext)) {
-                alert('Invalid file type. Allowed: SVG, PNG, JPG, GIF, WebP');
-                return;
-            }
-
-            // Validate file size (5MB max)
-            if (file.size > 5 * 1024 * 1024) {
-                alert('File too large. Maximum size is 5MB.');
-                return;
-            }
-
             // Show uploading state
             const dropzone = document.getElementById('icon-upload-dropzone');
             const originalContent = dropzone.innerHTML;
             dropzone.innerHTML = '<span class="upload-text">Uploading...</span>';
 
             try {
-                const formData = new FormData();
-                formData.append('icon', file);
-
-                const response = await fetch('/api/icons/upload', {
-                    method: 'POST',
-                    body: formData
-                });
-
-                if (!response.ok) {
-                    const errorText = await response.text();
-                    throw new Error(errorText || 'Upload failed');
-                }
-
-                const result = await response.json();
-                const iconPath = result.path;
+                const iconPath = await this.upload(file);
 
                 if (mode === 'favicon') {
                     if (callbacks.onFaviconSelected) {
@@ -362,34 +357,15 @@ function updateFaviconPreview(iconPath) {
     const preview = document.getElementById('favicon-preview');
     if (preview) {
         if (iconPath) {
-            preview.innerHTML = `<img src="${escapeHtml(iconPath)}" alt="Favicon" class="favicon-img">`;
+            preview.innerHTML = `<img src="${escapeHtml(iconPath)}" alt="" class="favicon-img">`;
         } else {
             preview.innerHTML = '<span class="favicon-placeholder">🌐</span>';
         }
     }
-    // Re-render the General section to show/hide clear button
-    updateFaviconClearButton(!!iconPath);
-}
-
-function updateFaviconClearButton(hasFavicon) {
-    const picker = document.querySelector('.favicon-picker');
-    if (!picker) return;
-
-    // Remove existing clear button if any
-    const existingClearBtn = picker.querySelector('.favicon-clear-btn');
-    if (existingClearBtn) {
-        existingClearBtn.remove();
-    }
-
-    // Add clear button if there's a favicon
-    if (hasFavicon) {
-        const clearBtn = document.createElement('button');
-        clearBtn.type = 'button';
-        clearBtn.className = 'button favicon-clear-btn';
-        clearBtn.textContent = 'Clear';
-        clearBtn.onclick = clearFavicon;
-        picker.appendChild(clearBtn);
-    }
+    const path = document.getElementById('favicon-path');
+    if (path) path.textContent = iconPath || 'No favicon set';
+    const clearBtn = document.querySelector('.favicon-clear-btn');
+    if (clearBtn) clearBtn.hidden = !iconPath;
 }
 
 // clearFavicon will be overridden by settings.js to access currentConfig
