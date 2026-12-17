@@ -70,6 +70,21 @@ const WIDGET_TYPES = {
             { key: 'show_backups', label: 'Backups', type: 'toggle', default: 'true', group: 'Show' },
             { key: 'collapsed', label: 'Start collapsed', type: 'toggle', default: 'false' }
         ]
+    },
+    'unraid': {
+        label: 'Unraid',
+        icon: 'server',
+        about: 'Needs the Unraid API: built into Unraid 7.2 and later, or the Unraid Connect plugin on older versions.',
+        fields: [
+            { key: 'url', label: 'Unraid URL', type: 'url', placeholder: 'http://tower.local', required: true },
+            { key: 'api_key', label: 'API key', type: 'secret', placeholder: 'API key', required: true, hint: 'From Unraid: Settings › Management Access › API Keys. Read access to the sections you show is enough. Stored in config.yaml as plain text.' },
+            { key: 'show_system', label: 'System info', type: 'toggle', default: 'true', group: 'Show' },
+            { key: 'show_array', label: 'Array', type: 'toggle', default: 'true', group: 'Show' },
+            { key: 'show_disks', label: 'Disks', type: 'toggle', default: 'true', group: 'Show' },
+            { key: 'show_docker', label: 'Docker', type: 'toggle', default: 'true', group: 'Show' },
+            { key: 'show_vms', label: 'VMs', type: 'toggle', default: 'true', group: 'Show' },
+            { key: 'collapsed', label: 'Start collapsed', type: 'toggle', default: 'false' }
+        ]
     }
 };
 

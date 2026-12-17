@@ -10,7 +10,7 @@ A lightweight, self-hosted dashboard for your homelab services. Built with Go an
 - ⚙️ **Configurable** - YAML config file or web UI
 - 🎨 **Themeable** - Customize colors, fonts, and favicon via config
 - 📱 **Responsive** - Works on mobile and desktop
-- 🔌 **Widgets** - Uptime Kuma, RSS, System Stats, Clock, iFrame, Header, TrueNAS SCALE
+- 🔌 **Widgets** - Uptime Kuma, RSS, System Stats, Clock, iFrame, Header, TrueNAS SCALE, Unraid
 - 🖼️ **Dashboard Icons** - Browse and search 2800+ icons from homarr-labs/dashboard-icons
 - 🐳 **Docker Ready** - Easy deployment
 
@@ -207,6 +207,26 @@ the rest of the widget still renders.
 Self-signed TLS certificates are accepted. The API key is proxied through
 the server — suitable for trusted networks only.
 
+#### Unraid
+Monitors an Unraid server through the Unraid API (GraphQL). The API is
+built into Unraid 7.2 and later; older releases need the Unraid Connect
+plugin. Like TrueNAS, each section is optional and fails on its own.
+```yaml
+- type: "unraid"
+  title: "Unraid"
+  config:
+    url: "http://tower.local"
+    api_key: "xxxxxxxxxxxxxxxx"      # From Unraid → Settings → Management Access → API Keys
+    show_system: "true"              # Hostname, version, uptime, CPU, memory, unread alerts
+    show_array: "true"               # Array state, capacity, last parity check
+    show_disks: "true"               # Parity, data and cache disks: status, temperature, usage
+    show_docker: "true"              # Containers, running first
+    show_vms: "true"                 # Virtual machines
+```
+The key only needs read access to the sections you show. Self-signed TLS
+certificates and http→https redirects are handled. As with TrueNAS, the
+API key is proxied through the server, so keep Statis on a trusted network.
+
 ## Environment Variables
 
 | Variable | Default | Description |
@@ -294,6 +314,7 @@ statis/
 | `/api/widget/system-stats` | GET | Local CPU/RAM usage (Linux only) |
 | `/api/widget/rss` | GET | Fetch and parse RSS/Atom feeds |
 | `/api/widget/truenas-scale` | GET | Proxy to TrueNAS SCALE v2.0 REST API |
+| `/api/widget/unraid` | GET | Proxy to the Unraid GraphQL API |
 | `/api/icons/search` | GET | Search dashboard icons |
 | `/api/icons/download` | POST | Download icon from CDN |
 | `/api/icons/upload` | POST | Upload custom icon |

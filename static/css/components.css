@@ -446,7 +446,8 @@
 }
 
 /* TrueNAS SCALE Widget */
-.widget[data-type="truenas-scale"] .widget-header {
+.widget[data-type="truenas-scale"] .widget-header,
+.widget[data-type="unraid"] .widget-header {
     height: var(--card-content-height);
 }
 
@@ -714,4 +715,42 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+/* Unraid widget (reuses the TrueNAS section, row and disk styles) */
+.status-off {
+    background-color: rgba(255, 255, 255, 0.25);
+}
+
+.unraid-notice {
+    margin-top: 0.4rem;
+    color: #f39c12;
+    font-size: 1.1rem;
+}
+
+.unraid-list-row {
+    align-items: center;
+    padding: 0.35rem 0;
+}
+
+.unraid-list-row .status-indicator {
+    margin-top: 0;
+}
+
+.unraid-list-state {
+    flex-shrink: 0;
+    max-width: 45%;
+    overflow: hidden;
+    color: var(--text-muted-light);
+    font-size: 1.1rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.unraid-inline-dot {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 0.5rem;
+    vertical-align: middle;
 }

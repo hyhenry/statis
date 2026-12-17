@@ -51,6 +51,9 @@ function initWidget(widgetEl) {
         case 'truenas-scale':
             initTrueNASWidget(widgetEl, config);
             break;
+        case 'unraid':
+            initUnraidWidget(widgetEl, config);
+            break;
         default:
             console.warn('Unknown widget type:', type);
     }
@@ -859,4 +862,252 @@ function renderTrueNASSectionError(section, message) {
             ${renderWidgetError(`Failed to load ${section.toLowerCase()}`, message)}
         </div>
     `;
+}
+
+// Unraid Widget
+// Reuses the TrueNAS widget's section, row and disk styles so the two look alike.
+function initUnraidWidget(widgetEl, config) {
+    const contentEl = widgetEl.querySelector('.widget-content');
+
+    if (!config.url || !config.api_key) {
+        contentEl.innerHTML = renderWidgetError('Widget not configured. Set url and api_key in config.');
+        return;
+    }
+
+    ensureCollapsibleHeader(widgetEl, config);
+
+    const params = new URLSearchParams({ url: config.url, api_key: config.api_key });
+    ['system', 'array', 'disks', 'docker', 'vms'].forEach((section) => {
+        const value = config['show_' + section];
+        if (value !== undefined) params.set('show_' + section, String(value));
+    });
+    const endpoint = `/api/widget/unraid?${params.toString()}`;
+
+    async function refresh() {
+        try {
+            const response = await fetch(endpoint);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            renderUnraidWidget(widgetEl, contentEl, await response.json());
+        } catch (err) {
+            contentEl.innerHTML = renderWidgetError('Unable to connect to Unraid', config.url);
+            const overallStatusEl = widgetEl.querySelector('.overall-status');
+            if (overallStatusEl) {
+                overallStatusEl.innerHTML = `<div class="overall-status-indicator status-down"></div>`;
+            }
+        }
+    }
+
+    refresh();
+    setInterval(refresh, 60000);
+}
+
+// Severity order for the header dot: down beats pending beats up.
+function worseStatus(a, b) {
+    const rank = { up: 0, pending: 1, down: 2 };
+    return rank[b] > rank[a] ? b : a;
+}
+
+function renderUnraidWidget(widgetEl, contentEl, data) {
+    const parts = [];
+    let overall = 'up';
+    const add = (result) => {
+        parts.push(result.html);
+        overall = worseStatus(overall, result.status);
+    };
+
+    if (data.system) add(renderUnraidSystem(data.system));
+    else if (data.system_error) parts.push(renderTrueNASSectionError('System', data.system_error));
+
+    if (data.array) add(renderUnraidArray(data.array));
+    else if (data.array_error) {
+        parts.push(renderTrueNASSectionError('Array', data.array_error));
+        overall = 'down';
+    }
+
+    if (data.disks) add(renderUnraidDisks(data.disks));
+    else if (data.disks_error) parts.push(renderTrueNASSectionError('Disks', data.disks_error));
+
+    if (data.docker) add(renderUnraidList('Docker', data.docker.containers, data.docker.running, 'containers'));
+    else if (data.docker_error) parts.push(renderTrueNASSectionError('Docker', data.docker_error));
+
+    if (data.vms) add(renderUnraidList('VMs', data.vms.domains, data.vms.running, 'VMs'));
+    else if (data.vms_error) parts.push(renderTrueNASSectionError('VMs', data.vms_error));
+
+    const overallStatusEl = widgetEl.querySelector('.overall-status');
+    if (overallStatusEl) {
+        overallStatusEl.innerHTML = `
+            <div class="overall-status-indicator status-${overall}"></div>
+            <div class="overall-status-text">${escapeHtml(data.system?.hostname || '')}</div>
+        `;
+    }
+
+    contentEl.innerHTML = parts.length ? parts.join('') : renderWidgetInfo('No sections enabled.');
+    attachDiskToggles(widgetEl, contentEl);
+}
+
+function renderUnraidSystem(sys) {
+    let status = 'up';
+    let notes = '';
+    const n = sys.notifications;
+    if (n && (n.alert || n.warning)) {
+        const bits = [];
+        if (n.alert) bits.push(`${n.alert} alert${n.alert > 1 ? 's' : ''}`);
+        if (n.warning) bits.push(`${n.warning} warning${n.warning > 1 ? 's' : ''}`);
+        const cls = n.alert ? 'truenas-pool-warn' : 'unraid-notice';
+        notes = `<div class="${cls}">${escapeHtml(bits.join(', '))} unread in Unraid notifications</div>`;
+        status = 'pending';
+    }
+    const cpu = sys.cpu_model
+        ? `${escapeHtml(sys.cpu_model)}${sys.cpu_cores ? ` (${sys.cpu_cores} cores${sys.cpu_threads ? ` / ${sys.cpu_threads} threads` : ''})` : ''}`
+        : '-';
+    let memory = sys.memory_total_bytes ? escapeHtml(formatBytes(sys.memory_total_bytes)) : '-';
+    if (sys.memory_total_bytes && sys.memory_used_percent != null) {
+        memory += ` · ${sys.memory_used_percent.toFixed(0)}% used`;
+    }
+    const html = `
+        <div class="truenas-section">
+            <h5 class="truenas-section-title">System</h5>
+            <dl class="truenas-kv">
+                <dt>Hostname</dt><dd>${escapeHtml(sys.hostname || '-')}</dd>
+                <dt>Version</dt><dd>${escapeHtml(sys.version ? 'Unraid ' + sys.version : '-')}</dd>
+                <dt>Uptime</dt><dd>${escapeHtml(formatUptime(sys.uptime_seconds))}</dd>
+                <dt>CPU</dt><dd>${cpu}</dd>
+                <dt>Memory</dt><dd>${memory}</dd>
+            </dl>
+            ${notes}
+        </div>`;
+    return { html, status };
+}
+
+function renderUnraidArray(a) {
+    let status = a.started ? 'up' : 'down';
+    const pct = Math.max(0, Math.min(100, a.used_percent || 0));
+    const stateLabel = (a.state || 'UNKNOWN').replace(/_/g, ' ');
+
+    let parityLine = '';
+    const p = a.parity;
+    if (p) {
+        const st = (p.status || '').toUpperCase();
+        if (p.running || st === 'RUNNING' || st === 'PAUSED') {
+            const verb = p.correcting ? 'Parity sync' : 'Parity check';
+            parityLine = `<div class="truenas-pool-scan">${verb} ${p.paused || st === 'PAUSED' ? 'paused' : 'running'} — ${p.progress || 0}%${p.errors ? ` · ${p.errors} errors` : ''}</div>`;
+            status = worseStatus(status, 'pending');
+        } else if (st === 'NEVER_RUN' || !st) {
+            parityLine = `<div class="truenas-pool-scan">Parity check never run</div>`;
+        } else {
+            const when = p.date_unix ? formatRelativeTime(new Date(p.date_unix * 1000)) : 'unknown date';
+            const what = st === 'COMPLETED' ? 'Last parity check' : `Parity check ${st.toLowerCase()}`;
+            parityLine = `<div class="truenas-pool-scan">${what}: ${escapeHtml(when)} · ${p.errors || 0} errors</div>`;
+            if (st === 'FAILED' || p.errors > 0) {
+                parityLine = parityLine.replace('truenas-pool-scan', 'truenas-pool-warn');
+                status = 'down';
+            }
+        }
+    }
+
+    const html = `
+        <div class="truenas-section">
+            <h5 class="truenas-section-title">Array</h5>
+            <div class="truenas-pool-row">
+                <div class="truenas-pool-head">
+                    <span class="status-indicator ${a.started ? 'status-up' : 'status-down'}"></span>
+                    <span class="truenas-pool-name">Array</span>
+                    <span class="truenas-pool-status">${escapeHtml(stateLabel)}</span>
+                </div>
+                ${a.total_bytes ? `
+                <div class="stat-bar"><div class="stat-fill stat-fill-ram" style="width: ${pct.toFixed(1)}%"></div></div>
+                <div class="truenas-pool-meta">${escapeHtml(formatBytes(a.used_bytes))} / ${escapeHtml(formatBytes(a.total_bytes))} (${pct.toFixed(1)}%)</div>` : ''}
+                ${parityLine}
+            </div>
+        </div>`;
+    return { html, status };
+}
+
+function renderUnraidDisks(disks) {
+    let status = 'up';
+    const roleLabel = { parity: 'Parity', data: 'Data', cache: 'Cache' };
+    const items = disks.map((d) => {
+        const problem = !d.ok || d.errors > 0;
+        if (problem) status = 'down';
+
+        let tempStr = '-';
+        let tempClass = '';
+        if (d.temp != null) {
+            tempStr = `${d.temp}°C`;
+            tempClass = d.temp >= 55 ? 'truenas-temp-danger' : d.temp >= 45 ? 'truenas-temp-warn' : '';
+        } else if (d.spinning === false) {
+            tempStr = 'spun down';
+        }
+
+        let kv = '';
+        if (d.device) kv += `<dt>Device</dt><dd>${escapeHtml(d.device)}</dd>`;
+        kv += `<dt>Status</dt><dd class="${d.ok ? '' : 'truenas-temp-danger'}">${escapeHtml((d.status || '-').replace(/^DISK_/, '').replace(/_/g, ' '))}</dd>`;
+        kv += `<dt>Type</dt><dd>${d.rotational ? 'HDD' : 'SSD'}${d.fs_type ? ` · ${escapeHtml(d.fs_type)}` : ''}</dd>`;
+        if (d.errors > 0) kv += `<dt>Errors</dt><dd class="truenas-temp-danger">${d.errors}</dd>`;
+
+        let usage = '';
+        if (d.used_percent != null) {
+            const pct = Math.max(0, Math.min(100, d.used_percent));
+            usage = `
+                <div class="truenas-detail-label">Filesystem</div>
+                <div class="stat-bar"><div class="stat-fill stat-fill-ram" style="width: ${pct.toFixed(1)}%"></div></div>
+                <div class="truenas-pool-meta">${escapeHtml(formatBytes(d.fs_used_bytes))} / ${escapeHtml(formatBytes(d.fs_size_bytes))} (${pct.toFixed(1)}%)</div>`;
+        }
+
+        return `
+            <div class="truenas-disk-item" data-disk="${escapeHtml(d.role + ':' + d.name)}">
+                <div class="truenas-disk-summary">
+                    <span class="truenas-disk-toggle">&#9654;</span>
+                    <span class="truenas-disk-name">${problem ? '<span class="status-indicator status-down unraid-inline-dot"></span>' : ''}${escapeHtml(d.name)}</span>
+                    <span class="truenas-disk-model"><span class="truenas-backup-kind">${roleLabel[d.role] || escapeHtml(d.role)}</span></span>
+                    <span class="truenas-disk-size">${formatBytes(d.size_bytes)}</span>
+                    <span class="truenas-disk-temp ${tempClass}">${escapeHtml(tempStr)}</span>
+                </div>
+                <div class="truenas-disk-detail">
+                    <dl class="truenas-kv">${kv}</dl>
+                    ${usage}
+                </div>
+            </div>`;
+    }).join('');
+
+    const html = `
+        <div class="truenas-section">
+            <h5 class="truenas-section-title">Disks (${disks.length})</h5>
+            <div class="truenas-disk-list">
+                ${disks.length ? items : renderWidgetInfo('No disks found.')}
+            </div>
+        </div>`;
+    return { html, status };
+}
+
+// Docker containers and VMs share one compact list: a dot, the name and the state.
+function renderUnraidList(title, items, running, noun) {
+    let status = 'up';
+    const rows = (items || []).map((item) => {
+        const state = (item.state || '').toUpperCase();
+        let dot = 'status-off';
+        if (state === 'RUNNING') dot = 'status-up';
+        else if (state === 'PAUSED' || state === 'IDLE' || state === 'PMSUSPENDED') dot = 'status-pending';
+        else if (state === 'CRASHED') { dot = 'status-down'; status = 'down'; }
+        else if (item.auto_start) {
+            // Set to start automatically but not running: worth flagging.
+            dot = 'status-down';
+            status = worseStatus(status, 'pending');
+        }
+        const sub = item.status || state.toLowerCase().replace(/_/g, ' ');
+        return `
+            <div class="truenas-backup-row unraid-list-row">
+                <span class="status-indicator ${dot}"></span>
+                <span class="truenas-backup-name">${escapeHtml(item.name || '(unnamed)')}</span>
+                <span class="unraid-list-state">${escapeHtml(sub)}</span>
+            </div>`;
+    }).join('');
+
+    const total = (items || []).length;
+    const html = `
+        <div class="truenas-section">
+            <h5 class="truenas-section-title">${escapeHtml(title)}${total ? ` (${running}/${total} running)` : ''}</h5>
+            ${total ? rows : renderWidgetInfo(`No ${noun} found.`)}
+        </div>`;
+    return { html, status };
 }
