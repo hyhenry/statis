@@ -113,8 +113,7 @@ function initDirtyTracking() {
     // Capture phase, so this runs before the icon picker's own Escape handler closes it.
     document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
-        const picker = document.getElementById('icon-picker-modal');
-        if (picker && picker.style.display !== 'none') return;
+        if (IconPicker.isOpen()) return;
         if (!document.getElementById('add-widget-menu').hidden) return;
         if (servicesUI.selected) closeServiceItemEditor();
         if (widgetsUI.selected) closeWidgetPanel();
@@ -396,31 +395,30 @@ async function cleanUnusedAssets() {
     }
 }
 
-// escapeHtml is provided by utils.js
-// IconPicker module is provided by icon-picker.js
+// ---------------------------------------------------------------------------
+// Favicon (General tab)
+// ---------------------------------------------------------------------------
 
-document.addEventListener('DOMContentLoaded', function() {
-    IconPicker.init({
-        onServiceIconSelected: applyPickedServiceIcon,
-        onFaviconSelected: function(iconPath, iconName) {
-            currentConfig.theme.favicon = iconPath;
-            currentConfig.theme.favicon_name = iconName;
-            markDirty();
-            updateFaviconPreview(iconPath);
-        },
-        renderServicesEditor: renderServicesEditor
-    });
+function openFaviconPicker() {
+    IconPicker.open((path, iconName) => setFavicon(path, iconName));
+}
 
-    // Override clearFavicon from icon-picker.js
-    clearFavicon = function() {
-        currentConfig.theme.favicon = '';
-        currentConfig.theme.favicon_name = '';
-        markDirty();
-        updateFaviconPreview('');
-    };
-});
+function clearFavicon() {
+    setFavicon('', '');
+}
 
-// Wrapper function for template onclick handlers
-function openIconPicker(sectionIndexOrMode, itemIndex) {
-    IconPicker.open(sectionIndexOrMode, itemIndex);
+function setFavicon(path, iconName) {
+    currentConfig.theme.favicon = path;
+    currentConfig.theme.favicon_name = iconName;
+    markDirty();
+    updateFaviconPreview(path);
+}
+
+function updateFaviconPreview(path) {
+    const preview = document.getElementById('favicon-preview');
+    preview.innerHTML = path
+        ? `<img src="${escapeHtml(path)}" alt="" class="favicon-img">`
+        : '<span class="favicon-placeholder">🌐</span>';
+    document.getElementById('favicon-path').textContent = path || 'No favicon set';
+    document.querySelector('.favicon-clear-btn').hidden = !path;
 }

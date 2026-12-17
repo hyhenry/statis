@@ -423,10 +423,7 @@ function renderServiceItemEditor() {
                 h('span', { className: 'icon-current-path' }, item.icon_name || item.icon || 'No image icon'),
                 h('button', {
                     type: 'button', className: 'btn-ghost',
-                    onClick: () => {
-                        const at = findServiceItem(item);
-                        if (at) openIconPicker(at.si, at.ii);
-                    }
+                    onClick: () => IconPicker.open((path, iconName) => applyPickedServiceIcon(item, path, iconName))
                 }, 'Browse'));
         } else if (mode === 'upload') {
             const fileInput = h('input', { type: 'file', accept: '.svg,.png,.jpg,.jpeg,.gif,.webp', hidden: true });
@@ -522,9 +519,7 @@ function renderServiceItemEditor() {
 }
 
 // Called by IconPicker after a library pick or an upload in the modal.
-function applyPickedServiceIcon(sectionIndex, itemIndex, iconPath, iconName) {
-    const item = currentConfig.services[sectionIndex]?.items[itemIndex];
-    if (!item) return;
+function applyPickedServiceIcon(item, iconPath, iconName) {
     item.icon = iconPath;
     item.icon_name = iconName || '';
     item.icon_text = '';

@@ -2,7 +2,6 @@ package internal
 
 import (
 	"bytes"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -129,11 +127,8 @@ const (
 )
 
 var unraidHTTPClient = &http.Client{
-	Timeout: 10 * time.Second,
-	Transport: &http.Transport{
-		// Unraid boxes commonly use self-signed or myunraid.net certificates.
-		TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
-	},
+	Timeout:   10 * time.Second,
+	Transport: insecureHTTPClient.Transport, // self-signed certificates are common
 	// Don't follow redirects automatically: Go turns a redirected POST into
 	// a GET. unraidPost re-posts to the new location itself.
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -343,19 +338,19 @@ func fetchUnraidSystem(endpoint, apiKey string) (unraidSystem, error) {
 
 	// Optional extras: memory and notifications need their own permissions.
 	if mem, err := unraidPost(endpoint, apiKey, unraidMemoryQuery, "metrics"); err == nil {
-		m := nestedMap(mem, "metrics", "memory")
-		sys.MemoryTotalBytes = uint64(numberOr(m["total"], 0))
-		if pct, ok := number(m["percentTotal"]); ok {
+		m := jsonObject(mem, "metrics", "memory")
+		sys.MemoryTotalBytes = jsonUint(m["total"])
+		if pct, ok := jsonNumber(m["percentTotal"]); ok {
 			sys.MemoryUsedPct = &pct
 		}
 	}
 	if notes, err := unraidPost(endpoint, apiKey, unraidNotificationsQuery, "notifications"); err == nil {
-		u := nestedMap(notes, "notifications", "overview", "unread")
+		u := jsonObject(notes, "notifications", "overview", "unread")
 		if u != nil {
 			sys.Notifications = &unraidNotifications{
-				Alert:   int(numberOr(u["alert"], 0)),
-				Warning: int(numberOr(u["warning"], 0)),
-				Info:    int(numberOr(u["info"], 0)),
+				Alert:   jsonInt(u["alert"]),
+				Warning: jsonInt(u["warning"]),
+				Info:    jsonInt(u["info"]),
 			}
 		}
 	}
@@ -368,17 +363,17 @@ func ParseUnraidSystem(raw map[string]interface{}, now time.Time) unraidSystem {
 }
 
 func parseUnraidSystem(raw map[string]interface{}, now time.Time) unraidSystem {
-	osInfo := nestedMap(raw, "info", "os")
-	cpu := nestedMap(raw, "info", "cpu")
+	osInfo := jsonObject(raw, "info", "os")
+	cpu := jsonObject(raw, "info", "cpu")
 	sys := unraidSystem{
-		Hostname:   str(osInfo["hostname"]),
-		Version:    str(nestedMap(raw, "info", "versions", "core")["unraid"]),
-		CPUModel:   cleanCPUBrand(str(cpu["brand"])),
-		CPUCores:   int(numberOr(cpu["cores"], 0)),
-		CPUThreads: int(numberOr(cpu["threads"], 0)),
+		Hostname:   jsonString(osInfo["hostname"]),
+		Version:    jsonString(jsonObject(raw, "info", "versions", "core")["unraid"]),
+		CPUModel:   cleanCPUBrand(jsonString(cpu["brand"])),
+		CPUCores:   jsonInt(cpu["cores"]),
+		CPUThreads: jsonInt(cpu["threads"]),
 	}
 	// uptime is the boot time ("Boot time ISO string").
-	if boot := str(osInfo["uptime"]); boot != "" {
+	if boot := jsonString(osInfo["uptime"]); boot != "" {
 		if t, err := time.Parse(time.RFC3339, boot); err == nil && t.Before(now) {
 			sys.UptimeSeconds = now.Sub(t).Seconds()
 		}
@@ -398,9 +393,9 @@ func cleanCPUBrand(brand string) string {
 func ParseUnraidArray(arr map[string]interface{}) unraidArray { return parseUnraidArray(arr) }
 
 func parseUnraidArray(arr map[string]interface{}) unraidArray {
-	kb := nestedMap(arr, "capacity", "kilobytes")
+	kb := jsonObject(arr, "capacity", "kilobytes")
 	a := unraidArray{
-		State:      str(arr["state"]),
+		State:      jsonString(arr["state"]),
 		TotalBytes: kbToBytes(kb["total"]),
 		UsedBytes:  kbToBytes(kb["used"]),
 		FreeBytes:  kbToBytes(kb["free"]),
@@ -413,20 +408,20 @@ func parseUnraidArray(arr map[string]interface{}) unraidArray {
 }
 
 func parseUnraidParity(raw map[string]interface{}) *unraidParity {
-	p := nestedMap(raw, "array", "parityCheckStatus")
+	p := jsonObject(raw, "array", "parityCheckStatus")
 	if p == nil {
 		return nil
 	}
 	out := &unraidParity{
-		Status:          str(p["status"]),
-		Running:         boolean(p["running"]),
-		Paused:          boolean(p["paused"]),
-		Correcting:      boolean(p["correcting"]),
-		Progress:        int(numberOr(p["progress"], 0)),
-		Errors:          int(numberOr(p["errors"], 0)),
-		DurationSeconds: int(numberOr(p["duration"], 0)),
+		Status:          jsonString(p["status"]),
+		Running:         jsonBool(p["running"]),
+		Paused:          jsonBool(p["paused"]),
+		Correcting:      jsonBool(p["correcting"]),
+		Progress:        jsonInt(p["progress"]),
+		Errors:          jsonInt(p["errors"]),
+		DurationSeconds: jsonInt(p["duration"]),
 	}
-	if d := str(p["date"]); d != "" {
+	if d := jsonString(p["date"]); d != "" {
 		if t, err := time.Parse(time.RFC3339, d); err == nil {
 			out.DateUnix = t.Unix()
 		}
@@ -448,25 +443,25 @@ func parseUnraidDisks(arr map[string]interface{}) []unraidDisk {
 			if !ok {
 				continue
 			}
-			status := str(d["status"])
+			status := jsonString(d["status"])
 			// Empty slots (no disk present) aren't worth a row.
 			if status == "DISK_NP" {
 				continue
 			}
 			disk := unraidDisk{
-				Name:        str(d["name"]),
-				Device:      str(d["device"]),
+				Name:        jsonString(d["name"]),
+				Device:      jsonString(d["device"]),
 				Role:        group.role,
 				Status:      status,
 				OK:          status == "DISK_OK" || status == "",
-				Rotational:  boolean(d["rotational"]),
+				Rotational:  jsonBool(d["rotational"]),
 				SizeBytes:   kbToBytes(d["size"]),
 				FsSizeBytes: kbToBytes(d["fsSize"]),
 				FsUsedBytes: kbToBytes(d["fsUsed"]),
-				FsType:      str(d["fsType"]),
-				Errors:      uint64(numberOr(d["numErrors"], 0)),
+				FsType:      jsonString(d["fsType"]),
+				Errors:      jsonUint(d["numErrors"]),
 			}
-			if t, ok := number(d["temp"]); ok && t > 0 {
+			if t, ok := jsonNumber(d["temp"]); ok && t > 0 {
 				ti := int(t)
 				disk.Temp = &ti
 			}
@@ -485,7 +480,7 @@ func parseUnraidDisks(arr map[string]interface{}) []unraidDisk {
 
 func parseUnraidDocker(raw map[string]interface{}) unraidContainers {
 	out := unraidContainers{Containers: []unraidContainer{}}
-	list, _ := nestedMap(raw, "docker")["containers"].([]interface{})
+	list, _ := jsonObject(raw, "docker")["containers"].([]interface{})
 	for _, item := range list {
 		c, ok := item.(map[string]interface{})
 		if !ok {
@@ -493,14 +488,14 @@ func parseUnraidDocker(raw map[string]interface{}) unraidContainers {
 		}
 		name := ""
 		if names, ok := c["names"].([]interface{}); ok && len(names) > 0 {
-			name = strings.TrimPrefix(str(names[0]), "/")
+			name = strings.TrimPrefix(jsonString(names[0]), "/")
 		}
 		ct := unraidContainer{
 			Name:      name,
-			Image:     str(c["image"]),
-			State:     str(c["state"]),
-			Status:    str(c["status"]),
-			AutoStart: boolean(c["autoStart"]),
+			Image:     jsonString(c["image"]),
+			State:     jsonString(c["state"]),
+			Status:    jsonString(c["status"]),
+			AutoStart: jsonBool(c["autoStart"]),
 		}
 		if strings.EqualFold(ct.State, "RUNNING") {
 			out.Running++
@@ -516,13 +511,13 @@ func parseUnraidDocker(raw map[string]interface{}) unraidContainers {
 
 func parseUnraidVMs(raw map[string]interface{}) unraidVMs {
 	out := unraidVMs{Domains: []unraidVM{}}
-	list, _ := nestedMap(raw, "vms")["domains"].([]interface{})
+	list, _ := jsonObject(raw, "vms")["domains"].([]interface{})
 	for _, item := range list {
 		d, ok := item.(map[string]interface{})
 		if !ok {
 			continue
 		}
-		vm := unraidVM{Name: str(d["name"]), State: str(d["state"])}
+		vm := unraidVM{Name: jsonString(d["name"]), State: jsonString(d["state"])}
 		if strings.EqualFold(vm.State, "RUNNING") {
 			out.Running++
 		}
@@ -547,58 +542,7 @@ func sortByRunningThenName[T any](items []T, key func(T) (bool, string)) {
 	})
 }
 
-// ---------- lenient JSON accessors ----------
-
-func nestedMap(m map[string]interface{}, keys ...string) map[string]interface{} {
-	cur := m
-	for _, k := range keys {
-		next, ok := cur[k].(map[string]interface{})
-		if !ok {
-			return nil
-		}
-		cur = next
-	}
-	return cur
-}
-
-func str(v interface{}) string {
-	if s, ok := v.(string); ok {
-		return s
-	}
-	return ""
-}
-
-func boolean(v interface{}) bool {
-	b, _ := v.(bool)
-	return b
-}
-
-// number reads a JSON number, or a numeric string (BigInt may be either).
-func number(v interface{}) (float64, bool) {
-	switch n := v.(type) {
-	case float64:
-		return n, true
-	case json.Number:
-		f, err := n.Float64()
-		return f, err == nil
-	case string:
-		f, err := strconv.ParseFloat(strings.TrimSpace(n), 64)
-		return f, err == nil
-	}
-	return 0, false
-}
-
-func numberOr(v interface{}, fallback float64) float64 {
-	if n, ok := number(v); ok {
-		return n
-	}
-	return fallback
-}
-
+// kbToBytes converts Unraid's kilobyte figures to bytes.
 func kbToBytes(v interface{}) uint64 {
-	n, ok := number(v)
-	if !ok || n <= 0 {
-		return 0
-	}
-	return uint64(n * 1024)
+	return jsonUint(v) * 1024
 }

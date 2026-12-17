@@ -1,42 +1,42 @@
-// Shared utility functions
+// Helpers shared by the dashboard and the settings page.
+
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
 /**
- * Escape HTML special characters to prevent XSS
- * @param {string} text - The text to escape
- * @returns {string} - The escaped HTML string
+ * Escape text for use in HTML, inside elements or attribute values.
+ * null and undefined give ''.
  */
 function escapeHtml(text) {
-    if (!text) return '';
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
+    if (text === null || text === undefined) return '';
+    return String(text).replace(/[&<>"']/g, (ch) => HTML_ESCAPES[ch]);
 }
 
 /**
- * Format a byte count as a human-readable string (B, KB, MB, GB, TB)
- * @param {number} bytes
- * @param {number} [decimals=1]
- * @returns {string}
+ * Format a byte count, e.g. 1536 → "1.50 KiB", 3.2e12 → "2.91 TiB".
+ * Three significant digits at most.
  */
-function formatBytes(bytes, decimals = 1) {
-    if (!bytes || bytes < 0) return '0 B';
-    const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-    const i = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
-    const value = bytes / Math.pow(1024, i);
-    return `${value.toFixed(i === 0 ? 0 : decimals)} ${units[i]}`;
+function formatBytes(bytes) {
+    if (!bytes || bytes <= 0) return '0 B';
+    const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+    let size = bytes;
+    let unit = 0;
+    while (size >= 1024 && unit < units.length - 1) {
+        size /= 1024;
+        unit++;
+    }
+    const decimals = size >= 100 ? 0 : size >= 10 ? 1 : 2;
+    return `${size.toFixed(decimals)} ${units[unit]}`;
 }
 
 /**
- * Format a duration in seconds as "Xd Yh Zm"
- * @param {number} seconds
- * @returns {string}
+ * Format a duration in seconds, e.g. 93784 → "1d 2h 3m".
  */
 function formatUptime(seconds) {
     if (!seconds || seconds < 0) return '-';
-    const d = Math.floor(seconds / 86400);
-    const h = Math.floor((seconds % 86400) / 3600);
-    const m = Math.floor((seconds % 3600) / 60);
-    if (d > 0) return `${d}d ${h}h ${m}m`;
-    if (h > 0) return `${h}h ${m}m`;
-    return `${m}m`;
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    if (days > 0) return `${days}d ${hours}h ${minutes}m`;
+    if (hours > 0) return `${hours}h ${minutes}m`;
+    return `${minutes}m`;
 }

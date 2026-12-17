@@ -1,441 +1,18 @@
 package internal
 
 import (
-	"crypto/tls"
 	"encoding/json"
-	"encoding/xml"
 	"fmt"
-	"io"
 	"net/http"
-	"os"
-	"regexp"
-	"runtime"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/gorilla/websocket"
 )
 
-// Uptime Kuma proxy handler
-
-func HandleUptimeKumaProxy(w http.ResponseWriter, r *http.Request) {
-	// This proxies requests to Uptime Kuma's status page API
-	// Fetches both monitor list and heartbeat data, then merges them
-
-	kumaURL := r.URL.Query().Get("url")
-	slug := r.URL.Query().Get("slug")
-
-	if kumaURL == "" || slug == "" {
-		http.Error(w, "Missing url or slug parameter", http.StatusBadRequest)
-		return
-	}
-
-	// Fetch monitor list (names, groups, etc.)
-	statusURL := kumaURL + "/api/status-page/" + slug
-	statusResp, err := http.Get(statusURL)
-	if err != nil {
-		http.Error(w, "Failed to fetch status page", http.StatusBadGateway)
-		return
-	}
-	defer statusResp.Body.Close()
-
-	var statusData map[string]interface{}
-	if err := json.NewDecoder(statusResp.Body).Decode(&statusData); err != nil {
-		http.Error(w, "Failed to decode status page", http.StatusInternalServerError)
-		return
-	}
-
-	// Fetch heartbeat data
-	heartbeatURL := kumaURL + "/api/status-page/heartbeat/" + slug
-	heartbeatResp, err := http.Get(heartbeatURL)
-	if err != nil {
-		http.Error(w, "Failed to fetch heartbeat data", http.StatusBadGateway)
-		return
-	}
-	defer heartbeatResp.Body.Close()
-
-	var heartbeatData map[string]interface{}
-	if err := json.NewDecoder(heartbeatResp.Body).Decode(&heartbeatData); err != nil {
-		http.Error(w, "Failed to decode heartbeat data", http.StatusInternalServerError)
-		return
-	}
-
-	// Merge heartbeat data into status data
-	statusData["heartbeatList"] = heartbeatData["heartbeatList"]
-	statusData["uptimeList"] = heartbeatData["uptimeList"]
-
-	WriteJSON(w, statusData)
-}
-
-// System stats types
-
-type cpuTimes struct {
-	Total uint64
-	Idle  uint64
-}
-
-type systemStatsResponse struct {
-	CPU    cpuStats    `json:"cpu"`
-	Memory memoryStats `json:"memory"`
-}
-
-type cpuStats struct {
-	UsagePercent float64 `json:"usage_percent"`
-}
-
-type memoryStats struct {
-	TotalBytes     uint64  `json:"total_bytes"`
-	AvailableBytes uint64  `json:"available_bytes"`
-	UsedBytes      uint64  `json:"used_bytes"`
-	UsedPercent    float64 `json:"used_percent"`
-}
-
-func HandleSystemStats(w http.ResponseWriter, r *http.Request) {
-	if runtime.GOOS != "linux" {
-		http.Error(w, "system stats supported on linux only", http.StatusNotImplemented)
-		return
-	}
-
-	cpuUsage, err := getCPUUsagePercent()
-	if err != nil {
-		http.Error(w, "failed to read cpu usage", http.StatusInternalServerError)
-		return
-	}
-
-	memTotal, memAvailable, err := getMemoryStats()
-	if err != nil {
-		http.Error(w, "failed to read memory stats", http.StatusInternalServerError)
-		return
-	}
-
-	used := memTotal - memAvailable
-	usedPercent := 0.0
-	if memTotal > 0 {
-		usedPercent = (float64(used) / float64(memTotal)) * 100
-	}
-
-	WriteJSON(w, systemStatsResponse{
-		CPU:    cpuStats{UsagePercent: cpuUsage},
-		Memory: memoryStats{TotalBytes: memTotal, AvailableBytes: memAvailable, UsedBytes: used, UsedPercent: usedPercent},
-	})
-}
-
-func getCPUUsagePercent() (float64, error) {
-	first, err := readCPUTimes()
-	if err != nil {
-		return 0, err
-	}
-
-	time.Sleep(200 * time.Millisecond)
-
-	second, err := readCPUTimes()
-	if err != nil {
-		return 0, err
-	}
-
-	deltaTotal := second.Total - first.Total
-	deltaIdle := second.Idle - first.Idle
-	if deltaTotal == 0 {
-		return 0, nil
-	}
-
-	usage := (float64(deltaTotal-deltaIdle) / float64(deltaTotal)) * 100
-	return usage, nil
-}
-
-func readCPUTimes() (cpuTimes, error) {
-	data, err := os.ReadFile("/proc/stat")
-	if err != nil {
-		return cpuTimes{}, err
-	}
-
-	lines := strings.Split(string(data), "\n")
-	if len(lines) == 0 {
-		return cpuTimes{}, fmt.Errorf("empty /proc/stat")
-	}
-
-	fields := strings.Fields(lines[0])
-	if len(fields) < 5 {
-		return cpuTimes{}, fmt.Errorf("unexpected /proc/stat format")
-	}
-
-	var total uint64
-	var idle uint64
-	for i := 1; i < len(fields); i++ {
-		value, err := strconv.ParseUint(fields[i], 10, 64)
-		if err != nil {
-			return cpuTimes{}, err
-		}
-		total += value
-		if i == 4 || i == 5 { // idle + iowait
-			idle += value
-		}
-	}
-
-	return cpuTimes{Total: total, Idle: idle}, nil
-}
-
-func getMemoryStats() (uint64, uint64, error) {
-	data, err := os.ReadFile("/proc/meminfo")
-	if err != nil {
-		return 0, 0, err
-	}
-
-	var totalKB uint64
-	var availableKB uint64
-	lines := strings.Split(string(data), "\n")
-	for _, line := range lines {
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		switch fields[0] {
-		case "MemTotal:":
-			value, err := strconv.ParseUint(fields[1], 10, 64)
-			if err != nil {
-				return 0, 0, err
-			}
-			totalKB = value
-		case "MemAvailable:":
-			value, err := strconv.ParseUint(fields[1], 10, 64)
-			if err != nil {
-				return 0, 0, err
-			}
-			availableKB = value
-		}
-	}
-
-	if totalKB == 0 {
-		return 0, 0, fmt.Errorf("MemTotal not found")
-	}
-	if availableKB == 0 {
-		return 0, 0, fmt.Errorf("MemAvailable not found")
-	}
-
-	return totalKB * 1024, availableKB * 1024, nil
-}
-
-// RSS feed types for parsing
-
-type rssFeed struct {
-	Channel rssChannel `xml:"channel"`
-}
-
-type rssChannel struct {
-	Items []rssItem `xml:"item"`
-}
-
-type rssItem struct {
-	Title          string         `xml:"title"`
-	Link           string         `xml:"link"`
-	Description    string         `xml:"description"`
-	PubDate        string         `xml:"pubDate"`
-	Enclosure      rssEnclosure   `xml:"enclosure"`
-	MediaContent   []mediaContent `xml:"http://search.yahoo.com/mrss/ content"`
-	MediaThumbnail []mediaContent `xml:"http://search.yahoo.com/mrss/ thumbnail"`
-}
-
-type rssEnclosure struct {
-	URL  string `xml:"url,attr"`
-	Type string `xml:"type,attr"`
-}
-
-type mediaContent struct {
-	URL  string `xml:"url,attr"`
-	Type string `xml:"type,attr"`
-}
-
-// Atom feed types for parsing
-
-type atomFeed struct {
-	Entries []atomEntry `xml:"entry"`
-}
-
-type atomEntry struct {
-	Title   string     `xml:"title"`
-	Links   []atomLink `xml:"link"`
-	Summary string     `xml:"summary"`
-	Content string     `xml:"content"`
-	Updated string     `xml:"updated"`
-}
-
-type atomLink struct {
-	Href string `xml:"href,attr"`
-	Rel  string `xml:"rel,attr"`
-	Type string `xml:"type,attr"`
-}
-
-type rssResponse struct {
-	Items []rssResponseItem `json:"items"`
-}
-
-type RSSResponseItem struct {
-	Title       string `json:"title"`
-	Link        string `json:"link"`
-	Description string `json:"description"`
-	PubDate     string `json:"pub_date"`
-	Image       string `json:"image"`
-}
-
-// Keep internal alias for compatibility
-type rssResponseItem = RSSResponseItem
-
-func HandleRSSWidget(w http.ResponseWriter, r *http.Request) {
-	feedURL := r.URL.Query().Get("url")
-	if feedURL == "" {
-		http.Error(w, "Missing url parameter", http.StatusBadRequest)
-		return
-	}
-
-	// Fetch the RSS feed
-	resp, err := http.Get(feedURL)
-	if err != nil {
-		http.Error(w, "Failed to fetch RSS feed", http.StatusBadGateway)
-		return
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != 200 {
-		http.Error(w, "RSS feed returned error", http.StatusBadGateway)
-		return
-	}
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		http.Error(w, "Failed to read RSS feed", http.StatusInternalServerError)
-		return
-	}
-
-	items, err := ParseFeed(body)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-
-	WriteJSON(w, rssResponse{Items: items})
-}
-
-// ParseFeed parses RSS 2.0 or Atom feed data
-func ParseFeed(body []byte) ([]RSSResponseItem, error) {
-	// Try RSS 2.0 first
-	var rss rssFeed
-	if err := xml.Unmarshal(body, &rss); err == nil && len(rss.Channel.Items) > 0 {
-		return ParseRSSItems(rss.Channel.Items), nil
-	}
-
-	// Try Atom
-	var atom atomFeed
-	if err := xml.Unmarshal(body, &atom); err == nil && len(atom.Entries) > 0 {
-		return ParseAtomEntries(atom.Entries), nil
-	}
-
-	return nil, fmt.Errorf("failed to parse feed (not valid RSS or Atom)")
-}
-
-func ParseRSSItems(items []rssItem) []RSSResponseItem {
-	result := make([]RSSResponseItem, 0, len(items))
-	for _, item := range items {
-		result = append(result, RSSResponseItem{
-			Title:       item.Title,
-			Link:        item.Link,
-			Description: StripHTMLTags(item.Description),
-			PubDate:     item.PubDate,
-			Image:       extractRSSImage(item),
-		})
-	}
-	return result
-}
-
-func ParseAtomEntries(entries []atomEntry) []RSSResponseItem {
-	result := make([]RSSResponseItem, 0, len(entries))
-	for _, entry := range entries {
-		desc := entry.Summary
-		if desc == "" {
-			desc = entry.Content
-		}
-		imageURL := pickAtomImage(entry.Links)
-		if imageURL == "" {
-			imageURL = ExtractFirstImageURL(desc)
-		}
-		result = append(result, RSSResponseItem{
-			Title:       entry.Title,
-			Link:        pickAtomLink(entry.Links),
-			Description: StripHTMLTags(desc),
-			PubDate:     entry.Updated,
-			Image:       imageURL,
-		})
-	}
-	return result
-}
-
-// extractRSSImage extracts image URL from RSS item using multiple sources
-func extractRSSImage(item rssItem) string {
-	if item.Enclosure.URL != "" && strings.HasPrefix(item.Enclosure.Type, "image/") {
-		return item.Enclosure.URL
-	}
-	if url := findFirstMediaURL(item.MediaContent); url != "" {
-		return url
-	}
-	if url := findFirstMediaURL(item.MediaThumbnail); url != "" {
-		return url
-	}
-	return ExtractFirstImageURL(item.Description)
-}
-
-// findFirstMediaURL returns the first non-empty URL from media content slice
-func findFirstMediaURL(media []mediaContent) string {
-	for _, m := range media {
-		if m.URL != "" {
-			return m.URL
-		}
-	}
-	return ""
-}
-
-func pickAtomLink(links []atomLink) string {
-	for _, link := range links {
-		if link.Href == "" {
-			continue
-		}
-		if link.Rel == "" || link.Rel == "alternate" {
-			return link.Href
-		}
-	}
-	if len(links) > 0 {
-		return links[0].Href
-	}
-	return ""
-}
-
-func pickAtomImage(links []atomLink) string {
-	for _, link := range links {
-		if link.Href == "" {
-			continue
-		}
-		if link.Rel == "enclosure" && strings.HasPrefix(link.Type, "image/") {
-			return link.Href
-		}
-	}
-	return ""
-}
-
-func ExtractFirstImageURL(s string) string {
-	re := regexp.MustCompile(`(?i)<img[^>]+src=["']([^"']+)["']`)
-	matches := re.FindStringSubmatch(s)
-	if len(matches) > 1 {
-		return matches[1]
-	}
-	return ""
-}
-
-// StripHTMLTags removes HTML tags from a string
-func StripHTMLTags(s string) string {
-	re := regexp.MustCompile(`<[^>]*>`)
-	return re.ReplaceAllString(s, "")
-}
-
-// TrueNAS SCALE widget
+// TrueNAS SCALE widget: talks to the TrueNAS WebSocket JSON-RPC API
+// (/api/current, TrueNAS 25.04+) with an API key and returns system, pool,
+// disk and backup summaries. Each section can fail on its own.
 
 type truenasSystem struct {
 	Hostname      string  `json:"hostname"`
@@ -464,10 +41,10 @@ type truenasPool struct {
 	ChecksumErrors uint64 `json:"checksum_errors"`
 
 	// Last scrub/resilver summary.
-	ScanFunction string `json:"scan_function,omitempty"`
-	ScanState    string `json:"scan_state,omitempty"`
-	ScanErrors   uint64 `json:"scan_errors"`
-	ScanEndTime  int64  `json:"scan_end_time,omitempty"` // unix seconds, 0 if unknown
+	ScanFunction string  `json:"scan_function,omitempty"`
+	ScanState    string  `json:"scan_state,omitempty"`
+	ScanErrors   uint64  `json:"scan_errors"`
+	ScanEndTime  int64   `json:"scan_end_time,omitempty"` // unix seconds, 0 if unknown
 	ScanPercent  float64 `json:"scan_percent,omitempty"`
 }
 
@@ -505,15 +82,15 @@ type truenasTempStats struct {
 // most recent job run. TrueNAS exposes these as separate endpoints but the
 // UI treats them the same — a scheduled transfer with a last-run state.
 type truenasBackup struct {
-	ID             int     `json:"id"`
-	Kind           string  `json:"kind"` // "cloudsync" | "rsync"
-	Description    string  `json:"description"`
-	Direction      string  `json:"direction,omitempty"` // PUSH / PULL
-	Enabled        bool    `json:"enabled"`
-	State          string  `json:"state"` // SUCCESS / FAILED / RUNNING / WAITING / NEVER
-	LastRunUnix    int64   `json:"last_run_unix,omitempty"`
-	ProgressPct    float64 `json:"progress_percent,omitempty"`
-	Error          string  `json:"error,omitempty"`
+	ID          int     `json:"id"`
+	Kind        string  `json:"kind"` // "cloudsync" | "rsync"
+	Description string  `json:"description"`
+	Direction   string  `json:"direction,omitempty"` // PUSH / PULL
+	Enabled     bool    `json:"enabled"`
+	State       string  `json:"state"` // SUCCESS / FAILED / RUNNING / WAITING / NEVER
+	LastRunUnix int64   `json:"last_run_unix,omitempty"`
+	ProgressPct float64 `json:"progress_percent,omitempty"`
+	Error       string  `json:"error,omitempty"`
 }
 
 // WebSocket JSON-RPC 2.0 types for TrueNAS SCALE 25.04+ API.
@@ -538,7 +115,7 @@ type wsRPCError struct {
 }
 
 var truenasDialer = &websocket.Dialer{
-	TLSClientConfig:  &tls.Config{InsecureSkipVerify: true},
+	TLSClientConfig:  insecureHTTPClient.Transport.(*http.Transport).TLSClientConfig,
 	HandshakeTimeout: 10 * time.Second,
 }
 
@@ -692,7 +269,7 @@ func HandleTrueNASSCALEWidget(w http.ResponseWriter, r *http.Request) {
 			// Collect disk names for the batch temperature calls.
 			names := make([]string, 0, len(rawDisks))
 			for _, d := range rawDisks {
-				if n := getString(d, "name"); n != "" {
+				if n := jsonString(d["name"]); n != "" {
 					names = append(names, n)
 				}
 			}
@@ -730,12 +307,12 @@ func HandleTrueNASSCALEWidget(w http.ResponseWriter, r *http.Request) {
 
 func parseTrueNASSystem(raw map[string]interface{}) truenasSystem {
 	sys := truenasSystem{
-		Hostname:      getString(raw, "hostname"),
-		Version:       getString(raw, "version"),
-		UptimeSeconds: getFloat(raw, "uptime_seconds"),
-		MemoryBytes:   getUint64(raw, "physmem"),
-		CPUModel:      getString(raw, "model"),
-		CPUCores:      int(getFloat(raw, "cores")),
+		Hostname:      jsonString(raw["hostname"]),
+		Version:       jsonString(raw["version"]),
+		UptimeSeconds: jsonFloat(raw["uptime_seconds"]),
+		MemoryBytes:   jsonUint(raw["physmem"]),
+		CPUModel:      jsonString(raw["model"]),
+		CPUCores:      jsonInt(raw["cores"]),
 	}
 	return sys
 }
@@ -743,15 +320,12 @@ func parseTrueNASSystem(raw map[string]interface{}) truenasSystem {
 func parseTrueNASPools(raw []map[string]interface{}) []truenasPool {
 	pools := make([]truenasPool, 0, len(raw))
 	for _, p := range raw {
-		size := getUint64Nested(p, "topology", "data") // fallback below
-		if size == 0 {
-			size = getUint64(p, "size")
-		}
-		alloc := getUint64(p, "allocated")
+		size := jsonUint(p["size"])
+		alloc := jsonUint(p["allocated"])
 		if alloc == 0 {
-			alloc = getUint64(p, "used")
+			alloc = jsonUint(p["used"])
 		}
-		free := getUint64(p, "free")
+		free := jsonUint(p["free"])
 		if size == 0 && alloc > 0 && free > 0 {
 			size = alloc + free
 		}
@@ -759,14 +333,14 @@ func parseTrueNASPools(raw []map[string]interface{}) []truenasPool {
 		if size > 0 {
 			usedPct = float64(alloc) / float64(size) * 100
 		}
-		status := getString(p, "status")
+		status := jsonString(p["status"])
 		read, write, cksum := sumVdevErrors(p["topology"])
 		scanFn, scanState, scanErrors, scanEnd, scanPct := parseScan(p["scan"])
 		pools = append(pools, truenasPool{
-			Name:           getString(p, "name"),
+			Name:           jsonString(p["name"]),
 			Status:         status,
-			StatusDetail:   getString(p, "status_detail"),
-			Healthy:        getBool(p, "healthy") || strings.EqualFold(status, "ONLINE"),
+			StatusDetail:   jsonString(p["status_detail"]),
+			Healthy:        jsonBool(p["healthy"]) || strings.EqualFold(status, "ONLINE"),
 			SizeBytes:      size,
 			AllocBytes:     alloc,
 			FreeBytes:      free,
@@ -815,9 +389,9 @@ func walkVdevErrors(vdev interface{}) (read, write, cksum uint64) {
 		return
 	}
 	if stats, ok := v["stats"].(map[string]interface{}); ok {
-		read += getUint64(stats, "read_errors")
-		write += getUint64(stats, "write_errors")
-		cksum += getUint64(stats, "checksum_errors")
+		read += jsonUint(stats["read_errors"])
+		write += jsonUint(stats["write_errors"])
+		cksum += jsonUint(stats["checksum_errors"])
 	}
 	if children, ok := v["children"].([]interface{}); ok {
 		for _, child := range children {
@@ -837,15 +411,15 @@ func parseScan(scan interface{}) (function, state string, errors uint64, endUnix
 	if !ok {
 		return
 	}
-	function = getString(s, "function")
-	state = getString(s, "state")
-	errors = getUint64(s, "errors")
-	percent = getFloat(s, "percentage")
+	function = jsonString(s["function"])
+	state = jsonString(s["state"])
+	errors = jsonUint(s["errors"])
+	percent = jsonFloat(s["percentage"])
 	if end, ok := s["end_time"].(map[string]interface{}); ok {
 		if ms, ok := end["$date"].(float64); ok {
 			endUnix = int64(ms / 1000)
 		}
-	} else if ts := getString(s, "end_time"); ts != "" {
+	} else if ts := jsonString(s["end_time"]); ts != "" {
 		if t, err := time.Parse(time.RFC3339, ts); err == nil {
 			endUnix = t.Unix()
 		}
@@ -856,17 +430,17 @@ func parseScan(scan interface{}) (function, state string, errors uint64, endUnix
 func parseTrueNASDisks(raw []map[string]interface{}, tempAgg map[string]truenasTempStats, rawAlerts []map[string]interface{}) []truenasDisk {
 	disks := make([]truenasDisk, 0, len(raw))
 	for _, d := range raw {
-		name := getString(d, "name")
+		name := jsonString(d["name"])
 		disk := truenasDisk{
 			Name:         name,
-			Model:        getString(d, "model"),
-			Serial:       getString(d, "serial"),
-			SizeBytes:    getUint64(d, "size"),
-			Type:         getString(d, "type"),
-			Temperature:  int(getFloat(d, "temperature")),
-			Bus:          getString(d, "bus"),
-			RotationRate: int(getFloat(d, "rotationrate")),
-			SmartEnabled: getBool(d, "togglesmart"),
+			Model:        jsonString(d["model"]),
+			Serial:       jsonString(d["serial"]),
+			SizeBytes:    jsonUint(d["size"]),
+			Type:         jsonString(d["type"]),
+			Temperature:  jsonInt(d["temperature"]),
+			Bus:          jsonString(d["bus"]),
+			RotationRate: jsonInt(d["rotationrate"]),
+			SmartEnabled: jsonBool(d["togglesmart"]),
 		}
 
 		// Merge 7-day temperature aggregates (nil when not available).
@@ -879,19 +453,19 @@ func parseTrueNASDisks(raw []map[string]interface{}, tempAgg map[string]truenasT
 		// Attach any temperature alerts for this disk. TrueNAS encodes the
 		// disk name in either args["disk"] or the deduplication key string.
 		for _, a := range rawAlerts {
-			level := getString(a, "level")
-			text := getString(a, "text")
+			level := jsonString(a["level"])
+			text := jsonString(a["text"])
 			if level == "" || text == "" {
 				continue
 			}
 			matched := false
 			if args, ok := a["args"].(map[string]interface{}); ok {
-				if getString(args, "disk") == name {
+				if jsonString(args["disk"]) == name {
 					matched = true
 				}
 			}
 			if !matched {
-				if key := getString(a, "key"); key != "" && strings.Contains(key, name) {
+				if key := jsonString(a["key"]); key != "" && strings.Contains(key, name) {
 					matched = true
 				}
 			}
@@ -908,23 +482,23 @@ func parseTrueNASDisks(raw []map[string]interface{}, tempAgg map[string]truenasT
 func parseTrueNASBackups(cloudsync, rsync []map[string]interface{}) []truenasBackup {
 	backups := make([]truenasBackup, 0, len(cloudsync)+len(rsync))
 	for _, task := range cloudsync {
-		desc := getString(task, "description")
+		desc := jsonString(task["description"])
 		if desc == "" {
 			// Cloud sync tasks fall back to "<path> → <remote>".
-			desc = strings.TrimSpace(getString(task, "path"))
+			desc = strings.TrimSpace(jsonString(task["path"]))
 		}
 		backups = append(backups, parseBackupTask(task, "cloudsync", desc))
 	}
 	for _, task := range rsync {
 		// rsync tasks use "desc" field (not "description") in some versions;
 		// also fall back to path.
-		desc := getString(task, "description")
+		desc := jsonString(task["description"])
 		if desc == "" {
-			desc = getString(task, "desc")
+			desc = jsonString(task["desc"])
 		}
 		if desc == "" {
-			path := getString(task, "path")
-			remote := getString(task, "remotepath")
+			path := jsonString(task["path"])
+			remote := jsonString(task["remotepath"])
 			desc = strings.TrimSpace(path + " → " + remote)
 			if desc == "→" {
 				desc = "rsync task"
@@ -937,11 +511,11 @@ func parseTrueNASBackups(cloudsync, rsync []map[string]interface{}) []truenasBac
 
 func parseBackupTask(task map[string]interface{}, kind, desc string) truenasBackup {
 	b := truenasBackup{
-		ID:          int(getFloat(task, "id")),
+		ID:          jsonInt(task["id"]),
 		Kind:        kind,
 		Description: desc,
-		Direction:   getString(task, "direction"),
-		Enabled:     getBool(task, "enabled"),
+		Direction:   jsonString(task["direction"]),
+		Enabled:     jsonBool(task["enabled"]),
 		State:       "NEVER",
 	}
 
@@ -950,14 +524,14 @@ func parseBackupTask(task map[string]interface{}, kind, desc string) truenasBack
 		return b
 	}
 
-	b.State = strings.ToUpper(getString(job, "state"))
+	b.State = strings.ToUpper(jsonString(job["state"]))
 	if b.State == "" {
 		b.State = "NEVER"
 	}
-	b.Error = getString(job, "error")
+	b.Error = jsonString(job["error"])
 
 	if prog, ok := job["progress"].(map[string]interface{}); ok {
-		b.ProgressPct = getFloat(prog, "percent")
+		b.ProgressPct = jsonFloat(prog["percent"])
 	}
 
 	// TrueNAS hands time_finished / time_started in the "$date": epoch-ms
@@ -985,66 +559,4 @@ func unwrapDateField(v interface{}) int64 {
 		return int64(x / 1000)
 	}
 	return 0
-}
-
-// Small typed accessors for the loosely-typed TrueNAS JSON payloads.
-
-func getString(m map[string]interface{}, key string) string {
-	if v, ok := m[key].(string); ok {
-		return v
-	}
-	return ""
-}
-
-func getFloat(m map[string]interface{}, key string) float64 {
-	switch v := m[key].(type) {
-	case float64:
-		return v
-	case string:
-		f, _ := strconv.ParseFloat(v, 64)
-		return f
-	}
-	return 0
-}
-
-func getUint64(m map[string]interface{}, key string) uint64 {
-	switch v := m[key].(type) {
-	case float64:
-		if v < 0 {
-			return 0
-		}
-		return uint64(v)
-	case string:
-		n, _ := strconv.ParseUint(v, 10, 64)
-		return n
-	}
-	return 0
-}
-
-func getUint64Nested(m map[string]interface{}, keys ...string) uint64 {
-	cur := m
-	for i, k := range keys {
-		v, ok := cur[k]
-		if !ok {
-			return 0
-		}
-		if i == len(keys)-1 {
-			if n, ok := v.(float64); ok {
-				return uint64(n)
-			}
-			return 0
-		}
-		cur, ok = v.(map[string]interface{})
-		if !ok {
-			return 0
-		}
-	}
-	return 0
-}
-
-func getBool(m map[string]interface{}, key string) bool {
-	if v, ok := m[key].(bool); ok {
-		return v
-	}
-	return false
 }

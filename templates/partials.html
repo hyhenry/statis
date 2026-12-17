@@ -1,0 +1,38 @@
+{{/*
+  Pieces shared by index.html and settings.html.
+*/}}
+
+{{/* "head": the meta tags every page starts with. */}}
+{{define "head"}}
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {{if .Theme.Favicon}}<link rel="icon" href="{{.Theme.Favicon}}">{{end}}
+{{end}}
+
+{{/* "theme": the configured font and colours. Include it after the page's
+     stylesheet, so these values override the stylesheet's defaults. */}}
+{{define "theme"}}
+    {{if isCustomFont .Theme.FontFamily}}<link rel="stylesheet" href="/fonts/{{normalizeFont .Theme.FontFamily}}.css">{{end}}
+    <style>
+        :root {
+            --primary-color: {{.Theme.PrimaryColor}};
+            --secondary-color: {{.Theme.SecondaryColor}};
+            --bg-color: {{.Theme.BackgroundColor}};
+            --card-color: {{.Theme.CardColor}};
+            --text-color: {{.Theme.TextColor}};
+            --cards-per-row: {{or .Layout.CardsPerRow 3}};
+            --font-family: {{if and .Theme.FontFamily (ne .Theme.FontFamily "system")}}"{{.Theme.FontFamily}}", {{end}}-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        }
+    </style>
+{{end}}
+
+{{/* Icons (Lucide, ISC licence), inline so pages need no icon library. */}}
+{{define "icon-attrs"}}xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"{{end}}
+
+{{define "icon-settings"}}<svg {{template "icon-attrs"}}><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></svg>{{end}}
+
+{{define "icon-file-code"}}<svg {{template "icon-attrs"}}><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/></svg>{{end}}
+
+{{define "icon-arrow-left"}}<svg {{template "icon-attrs"}}><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>{{end}}
+
+{{define "icon-search"}}<svg {{template "icon-attrs"}}><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>{{end}}

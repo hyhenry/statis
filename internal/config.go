@@ -1,10 +1,12 @@
 package internal
 
 import (
+	"bytes"
 	"log"
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/fsnotify/fsnotify"
 	"gopkg.in/yaml.v3"
@@ -58,16 +60,43 @@ type Widget struct {
 	Config map[string]string `yaml:"config" json:"config"` // Widget-specific config
 }
 
+// Clone returns a deep copy, so one copy can be changed (for example icon
+// paths filled in) while pages are still rendering from the other.
+func (c Config) Clone() Config {
+	out := c
+	out.Services = make([]Section, len(c.Services))
+	for i, section := range c.Services {
+		section.Items = append([]Item(nil), section.Items...)
+		out.Services[i] = section
+	}
+	out.Widgets = make([]Widget, len(c.Widgets))
+	for i, widget := range c.Widgets {
+		if widget.Config != nil {
+			cfg := make(map[string]string, len(widget.Config))
+			for k, v := range widget.Config {
+				cfg[k] = v
+			}
+			widget.Config = cfg
+		}
+		out.Widgets[i] = widget
+	}
+	return out
+}
+
 var (
+	// AppConfig is the live config. Read it under ConfigMu.RLock; replace it
+	// only through LoadConfig, SaveConfig or UpdateConfig.
 	AppConfig  Config
 	ConfigPath string
 	ConfigMu   sync.RWMutex
 
-	// Skip next fsnotify reload (to avoid infinite loop when we save after processing)
-	skipNextReload bool
-	skipReloadMu   sync.Mutex
+	// lastWritten is the file content this process last wrote, so the
+	// file watcher can tell our own saves from edits made elsewhere.
+	lastWritten   []byte
+	lastWrittenMu sync.Mutex
 
-	// PredefinedFonts - web-safe fonts (no download needed)
+	// PredefinedFonts are fonts every browser has; anything else is treated
+	// as a Google Font and downloaded.
 	PredefinedFonts = map[string]bool{
 		"system":          true,
 		"Arial":           true,
@@ -87,130 +116,86 @@ func ParseConfig(data []byte) (Config, error) {
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return cfg, err
 	}
-	// Apply defaults
 	if cfg.Theme.SecondaryColor == "" {
 		cfg.Theme.SecondaryColor = cfg.Theme.PrimaryColor
 	}
 	return cfg, nil
 }
 
+// LoadConfig reads the config file and makes it the live config.
 func LoadConfig() error {
-	ConfigMu.Lock()
-	defer ConfigMu.Unlock()
-
 	data, err := os.ReadFile(ConfigPath)
 	if err != nil {
 		return err
 	}
-
 	cfg, err := ParseConfig(data)
 	if err != nil {
 		return err
 	}
-	AppConfig = cfg
-
-	// Process icon_name fields and download icons if needed
-	if ProcessIconNames(&AppConfig) {
-		// Save updated config (with populated icon paths) - must release lock first
-		ConfigMu.Unlock()
-		if err := saveConfigQuiet(); err != nil {
-			log.Printf("Warning: Failed to save config after processing icons: %v", err)
-		}
-		ConfigMu.Lock()
-	}
-
-	return nil
+	return applyConfig(cfg, false)
 }
 
+// SaveConfig writes the live config to the config file.
 func SaveConfig() error {
-	ConfigMu.Lock()
-	defer ConfigMu.Unlock()
+	ConfigMu.RLock()
+	cfg := AppConfig.Clone()
+	ConfigMu.RUnlock()
+	return applyConfig(cfg, true)
+}
 
-	// Ensure directory exists
+// UpdateConfig replaces the live config and writes it to the config file.
+func UpdateConfig(cfg Config) error {
+	return applyConfig(cfg, true)
+}
+
+// applyConfig downloads what cfg refers to (a Google Font, icon_name
+// icons), makes it the live config, and writes it to disk if asked to or
+// if downloading filled in icon paths. Downloads happen before ConfigMu is
+// taken, so page renders never wait on the network.
+func applyConfig(cfg Config, write bool) error {
+	if cfg.Theme.FontFamily != "" {
+		if err := DownloadGoogleFont(cfg.Theme.FontFamily); err != nil {
+			log.Printf("Warning: Failed to download font '%s': %v", cfg.Theme.FontFamily, err)
+		}
+	}
+	if ProcessIconNames(&cfg) {
+		write = true
+	}
+
+	ConfigMu.Lock()
+	AppConfig = cfg
+	ConfigMu.Unlock()
+
+	if !write {
+		return nil
+	}
+	return writeConfigFile(cfg)
+}
+
+func writeConfigFile(cfg Config) error {
+	data, err := yaml.Marshal(&cfg)
+	if err != nil {
+		return err
+	}
 	if err := EnsureDir(filepath.Dir(ConfigPath)); err != nil {
 		return err
 	}
 
-	// Download Google Font if needed
-	if AppConfig.Theme.FontFamily != "" {
-		if err := DownloadGoogleFont(AppConfig.Theme.FontFamily); err != nil {
-			log.Printf("Warning: Failed to download font '%s': %v", AppConfig.Theme.FontFamily, err)
-		}
-	}
-
-	// Process icon_name fields and download icons before saving
-	ProcessIconNames(&AppConfig)
-
-	data, err := yaml.Marshal(&AppConfig)
-	if err != nil {
-		return err
-	}
-
-	return os.WriteFile(ConfigPath, data, 0644)
-}
-
-// saveConfigQuiet saves the config without re-processing icons (used after ProcessIconNames already ran)
-// Sets skip flag to prevent fsnotify from triggering another reload
-func saveConfigQuiet() error {
-	ConfigMu.Lock()
-	defer ConfigMu.Unlock()
-
-	// Set skip flag before writing
-	skipReloadMu.Lock()
-	skipNextReload = true
-	skipReloadMu.Unlock()
-
-	data, err := yaml.Marshal(&AppConfig)
-	if err != nil {
-		return err
-	}
-
+	lastWrittenMu.Lock()
+	defer lastWrittenMu.Unlock()
+	// Written in place, not via rename: Docker users often bind-mount the
+	// config as a single file, which a rename would break.
 	if err := os.WriteFile(ConfigPath, data, 0644); err != nil {
 		return err
 	}
-
-	log.Printf("✓ Config saved with updated icon paths")
+	lastWritten = data
 	return nil
 }
 
-func reloadConfig() error {
-	data, err := os.ReadFile(ConfigPath)
-	if err != nil {
-		return err
-	}
-
-	newConfig, err := ParseConfig(data)
-	if err != nil {
-		return err
-	}
-
-	// Download Google Font if needed
-	if newConfig.Theme.FontFamily != "" {
-		if err := DownloadGoogleFont(newConfig.Theme.FontFamily); err != nil {
-			log.Printf("Warning: Failed to download font '%s': %v", newConfig.Theme.FontFamily, err)
-		}
-	}
-
-	// Process icon_name fields and download icons if needed
-	iconsChanged := ProcessIconNames(&newConfig)
-
-	// Apply the new config
-	ConfigMu.Lock()
-	AppConfig = newConfig
-	ConfigMu.Unlock()
-
-	log.Printf("✓ Config reloaded from %s", ConfigPath)
-
-	// If icons were processed, save the updated config (with populated icon paths)
-	if iconsChanged {
-		if err := saveConfigQuiet(); err != nil {
-			log.Printf("Warning: Failed to save config after processing icons: %v", err)
-		}
-	}
-
-	return nil
-}
-
+// WatchConfigFile reloads the config whenever the file changes on disk.
+// It watches the file's directory, not the file itself, so editors that
+// save by replacing the file are noticed too. Changes are acted on once
+// writes settle, and content this process wrote itself is ignored.
 func WatchConfigFile() {
 	watcher, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -219,14 +204,16 @@ func WatchConfigFile() {
 	}
 	defer watcher.Close()
 
-	// Add config file to watcher
-	err = watcher.Add(ConfigPath)
-	if err != nil {
-		log.Printf("Failed to watch config file: %v", err)
+	if err := watcher.Add(filepath.Dir(ConfigPath)); err != nil {
+		log.Printf("Failed to watch config directory: %v", err)
 		return
 	}
-
 	log.Printf("👀 Watching %s for changes", ConfigPath)
+
+	configFile := filepath.Clean(ConfigPath)
+	const settle = 200 * time.Millisecond
+	reload := time.AfterFunc(time.Hour, reloadIfChanged)
+	reload.Stop()
 
 	for {
 		select {
@@ -234,23 +221,8 @@ func WatchConfigFile() {
 			if !ok {
 				return
 			}
-			// Handle write and create events (some editors use rename/create on save)
-			if event.Has(fsnotify.Write) || event.Has(fsnotify.Create) {
-				// Check if we should skip this reload (triggered by our own save)
-				skipReloadMu.Lock()
-				shouldSkip := skipNextReload
-				skipNextReload = false
-				skipReloadMu.Unlock()
-
-				if shouldSkip {
-					log.Printf("📝 Config file changed (by us), skipping reload")
-					continue
-				}
-
-				log.Printf("📝 Config file changed, reloading...")
-				if err := reloadConfig(); err != nil {
-					log.Printf("❌ Failed to reload config: %v", err)
-				}
+			if filepath.Clean(event.Name) == configFile && event.Has(fsnotify.Write|fsnotify.Create) {
+				reload.Reset(settle)
 			}
 		case err, ok := <-watcher.Errors:
 			if !ok {
@@ -259,6 +231,33 @@ func WatchConfigFile() {
 			log.Printf("File watcher error: %v", err)
 		}
 	}
+}
+
+func reloadIfChanged() {
+	data, err := os.ReadFile(ConfigPath)
+	if err != nil {
+		log.Printf("❌ Failed to read config: %v", err)
+		return
+	}
+
+	lastWrittenMu.Lock()
+	ours := bytes.Equal(data, lastWritten)
+	lastWrittenMu.Unlock()
+	if ours {
+		return
+	}
+
+	log.Printf("📝 Config file changed, reloading...")
+	cfg, err := ParseConfig(data)
+	if err != nil {
+		log.Printf("❌ Failed to reload config: %v", err)
+		return
+	}
+	if err := applyConfig(cfg, false); err != nil {
+		log.Printf("❌ Failed to apply config: %v", err)
+		return
+	}
+	log.Printf("✓ Config reloaded from %s", ConfigPath)
 }
 
 func GetDefaultConfig() Config {

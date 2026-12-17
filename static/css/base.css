@@ -81,25 +81,10 @@ h5 {
 }
 
 /* Utility classes */
-.mt-1 { margin-top: 1rem; }
-.mt-1-5 { margin-top: 1.5rem; }
-.ml-1 { margin-left: 1rem; }
 
 /* Reusable card base */
-.card-base {
-    background-color: var(--card-color);
-    border-radius: var(--card-radius);
-    padding: var(--card-padding);
-    border: var(--border-subtle);
-}
 
 /* Reusable editor header */
-.editor-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 0.75rem;
-}
 
 /* Status indicator base styles */
 .status-up {
@@ -130,6 +115,11 @@ h5 {
     color: var(--text-muted-light);
 }
 
+/* Some classes set display, which would otherwise override the hidden attribute. */
+[hidden] {
+    display: none !important;
+}
+
 /* Buttons */
 
 /* Primary button style (default) - .button-primary is an alias */
@@ -146,37 +136,6 @@ h5 {
     background-color: #1EAEDB;
     border-color: #1EAEDB;
     color: white;
-}
-
-/* Danger button */
-.remove-btn {
-    background-color: var(--status-down-color);
-    border-color: var(--status-down-color);
-    color: white;
-    padding: 0 15px;
-    height: 30px;
-    line-height: 28px;
-    font-size: 10px;
-}
-
-.remove-btn:hover {
-    background-color: #c0392b;
-    border-color: #c0392b;
-    color: white;
-}
-
-/* Ghost/outline button */
-.add-item-btn {
-    background-color: transparent;
-    border: 1px dashed rgba(255, 255, 255, 0.3);
-    color: var(--text-muted-light);
-    width: 100%;
-    margin-top: 0.5rem;
-}
-
-.add-item-btn:hover {
-    border-color: var(--primary-color);
-    color: var(--primary-color);
 }
 
 /* Status indicators */

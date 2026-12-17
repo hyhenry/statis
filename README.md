@@ -190,7 +190,7 @@ Visual separator between widget groups:
 ```
 
 #### TrueNAS SCALE
-Monitors a TrueNAS SCALE instance via its v2.0 REST API. Each section can
+Monitors a TrueNAS SCALE instance (25.04+) via its WebSocket API. Each section can
 be toggled independently, and per-section failures degrade gracefully so
 the rest of the widget still renders.
 ```yaml
@@ -257,50 +257,64 @@ labels:
 ### Project Structure
 ```
 statis/
-├── main.go              # Entry point, route registration, embedded assets
+├── main.go                  # Entry point: routes, embedded assets
 ├── internal/
-│   ├── config.go        # Config structs, loading, saving, file watching
-│   ├── handlers.go      # HTTP handlers for index, settings, API config
-│   ├── widgets.go       # Widget proxies (Uptime Kuma, RSS, system stats)
-│   ├── icons.go         # Icon search, download, upload
-│   ├── assets.go        # Font management, asset cleanup
-│   ├── response.go      # JSON response helpers
-│   └── util.go          # Directory creation, file download utilities
-├── tests/               # Test files
-├── config.yaml          # Configuration
-├── icons/               # Downloaded/uploaded icons
-├── fonts/               # Downloaded Google Fonts
+│   ├── config.go            # Config structs, loading, saving, file watching
+│   ├── pages.go             # Page templates and the config API
+│   ├── static.go            # Per-page CSS/JS bundles, caching, gzip
+│   ├── http.go              # Outbound HTTP client, downloads, JSON helpers
+│   ├── jsonvalues.go        # Lenient readers for loosely typed JSON
+│   ├── icons.go             # Icon library search, download, upload
+│   ├── fonts.go             # Google Font download
+│   ├── assets.go            # Removing unused fonts and icons
+│   ├── widget_cache.go      # Short cache shared by widget proxies
+│   ├── widget_uptimekuma.go # One file per widget proxy...
+│   ├── widget_rss.go
+│   ├── widget_systemstats.go
+│   ├── widget_truenas.go
+│   └── widget_unraid.go
+├── tests/                   # Test files
 ├── templates/
-│   ├── index.html       # Dashboard page
-│   └── settings.html    # Settings page
+│   ├── partials.html        # Shared <head>, theme and icons
+│   ├── index.html           # Dashboard page
+│   └── settings.html        # Settings page
 ├── static/
-│   ├── css/
-│   │   ├── custom.css   # Imports all CSS modules
-│   │   ├── base.css     # CSS variables, typography
-│   │   ├── layout.css   # Header, footer, responsive
-│   │   ├── components.css # Service cards, widgets
-│   │   ├── settings.css # Settings page styles
-│   │   ├── modals.css   # Modals, icon picker
-│   │   ├── skeleton.css # Grid framework
-│   │   └── normalize.css
+│   ├── css/                 # Joined per page at startup (see static.go)
+│   │   ├── normalize.css, skeleton.css  # Reset and grid
+│   │   ├── base.css         # CSS variables, typography, buttons
+│   │   ├── layout.css       # Header, footer, responsive
+│   │   ├── components.css   # Service cards, widgets
+│   │   ├── modals.css       # YAML editor and icon picker modals
+│   │   └── settings.css     # Settings page only
 │   └── js/
-│       ├── widgets.js   # Widget initialization and rendering
-│       ├── settings.js  # Settings UI, form handling
-│       ├── editor-ui.js # Shared helpers for the settings editors
+│       ├── utils.js         # Shared helpers (escaping, formatting)
+│       ├── widgets.js       # Dashboard widgets
+│       ├── yaml-editor.js   # Raw YAML editor
+│       ├── settings.js      # Settings page: tabs, saving, appearance
+│       ├── editor-ui.js     # Shared helpers for the settings editors
 │       ├── services-editor.js # Services list, edit panel, drag-and-drop
-│       ├── widgets-editor.js # Widgets list and per-type edit panel
-│       ├── icon-picker.js # Icon picker module
-│       ├── yaml-editor.js # YAML editor modal
-│       └── utils.js     # Shared utilities
+│       ├── widgets-editor.js  # Widgets list and per-type edit panel
+│       └── icon-picker.js   # Icon picker modal
+├── config.yaml              # Configuration
+├── icons/                   # Downloaded/uploaded icons
+├── fonts/                   # Downloaded Google Fonts
 ├── Dockerfile
 └── docker-compose.yaml
 ```
 
+Each page loads one stylesheet and one script. At startup Statis joins the
+files listed in `pageBundles` (`internal/static.go`) and serves them from
+`/assets/` with a content hash in the URL, gzipped and cached by browsers
+until the files change. A new CSS or JS file needs adding there.
+
 ### Adding Widgets
 
-1. Add handler function in `internal/widgets.go` (for widgets that need a proxy)
-2. Add initialization in `static/js/widgets.js`
-3. Add the type and its fields to `WIDGET_TYPES` in `static/js/widgets-editor.js`
+1. For widgets that need data from another server, add a proxy handler in
+   `internal/widget_<name>.go` and register it in `main.go` (wrap it in
+   `CacheResponses` so open dashboards share answers).
+2. Add an init function to `static/js/widgets.js` and list it in `WIDGETS`.
+   Use `pollJSON` for anything that refreshes.
+3. Add the type and its fields to `WIDGET_TYPES` in `static/js/widgets-editor.js`.
 
 ## API Endpoints
 
@@ -308,12 +322,13 @@ statis/
 |----------|--------|-------------|
 | `/` | GET | Dashboard |
 | `/settings` | GET | Settings page |
+| `/assets/<name>` | GET | Page CSS/JS bundles |
 | `/api/config` | GET | Get current config |
 | `/api/config` | PUT | Update config |
 | `/api/widget/uptime-kuma` | GET | Proxy to Uptime Kuma |
 | `/api/widget/system-stats` | GET | Local CPU/RAM usage (Linux only) |
 | `/api/widget/rss` | GET | Fetch and parse RSS/Atom feeds |
-| `/api/widget/truenas-scale` | GET | Proxy to TrueNAS SCALE v2.0 REST API |
+| `/api/widget/truenas-scale` | GET | Proxy to the TrueNAS SCALE WebSocket API |
 | `/api/widget/unraid` | GET | Proxy to the Unraid GraphQL API |
 | `/api/icons/search` | GET | Search dashboard icons |
 | `/api/icons/download` | POST | Download icon from CDN |

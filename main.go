@@ -2,11 +2,11 @@ package main
 
 import (
 	"embed"
-	"html/template"
 	"io/fs"
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"statis/internal"
 )
@@ -15,67 +15,67 @@ import (
 var embeddedFS embed.FS
 
 func main() {
-	// Determine config path
-	internal.ConfigPath = os.Getenv("CONFIG_PATH")
-	if internal.ConfigPath == "" {
-		internal.ConfigPath = "./config.yaml"
-	}
+	internal.ConfigPath = envOr("CONFIG_PATH", "./config.yaml")
+	port := envOr("PORT", "8080")
 
-	// Load configuration
 	if err := internal.LoadConfig(); err != nil {
 		log.Printf("Warning: Could not load config from %s: %v", internal.ConfigPath, err)
 		log.Println("Using default configuration")
 		internal.AppConfig = internal.GetDefaultConfig()
-		// Save default config
-		internal.SaveConfig()
+		if err := internal.SaveConfig(); err != nil {
+			log.Printf("Warning: Could not save default config: %v", err)
+		}
 	}
 
-	// Parse templates with custom functions
-	var err error
-	internal.Templates, err = template.New("").Funcs(internal.TemplateFuncs()).ParseFS(embeddedFS, "templates/*.html")
+	staticFS, _ := fs.Sub(embeddedFS, "static")
+	templatesFS, _ := fs.Sub(embeddedFS, "templates")
+	if err := internal.BuildBundles(staticFS); err != nil {
+		log.Fatalf("Failed to build page assets: %v", err)
+	}
+	templates, err := internal.LoadTemplates(templatesFS)
 	if err != nil {
 		log.Fatalf("Failed to parse templates: %v", err)
 	}
+	internal.Templates = templates
 
-	// Start file watcher in background
 	go internal.WatchConfigFile()
 
-	// Setup routes
 	mux := http.NewServeMux()
 
-	// Static files
-	staticFS, _ := fs.Sub(embeddedFS, "static")
-	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
-
-	// Fonts directory (for downloaded Google Fonts)
-	mux.Handle("/fonts/", http.StripPrefix("/fonts/", http.FileServer(http.Dir("./fonts"))))
-
-	// Icons directory (for downloaded dashboard icons)
-	mux.Handle("/icons/", http.StripPrefix("/icons/", http.FileServer(http.Dir("./icons"))))
-
-	// Pages
+	// Pages and their bundled CSS/JS
 	mux.HandleFunc("/", internal.HandleIndex)
 	mux.HandleFunc("/settings", internal.HandleSettings)
+	mux.HandleFunc("/assets/", internal.HandleAsset)
 
-	// API endpoints
+	// Downloaded fonts and icons, plus the raw embedded static files
+	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
+	mux.Handle("/fonts/", http.StripPrefix("/fonts/", http.FileServer(http.Dir(internal.FontsDir))))
+	mux.Handle("/icons/", http.StripPrefix("/icons/", http.FileServer(http.Dir(internal.IconsDir))))
+
+	// Config and assets API
 	mux.HandleFunc("/api/config", internal.HandleAPIConfig)
-	mux.HandleFunc("/api/widget/uptime-kuma", internal.HandleUptimeKumaProxy)
-	mux.HandleFunc("/api/widget/system-stats", internal.HandleSystemStats)
-	mux.HandleFunc("/api/widget/rss", internal.HandleRSSWidget)
-	mux.HandleFunc("/api/widget/truenas-scale", internal.HandleTrueNASSCALEWidget)
-	mux.HandleFunc("/api/widget/unraid", internal.HandleUnraidWidget)
 	mux.HandleFunc("/api/assets/clean-unused", internal.HandleCleanUnusedAssets)
 	mux.HandleFunc("/api/icons/search", internal.HandleIconSearch)
 	mux.HandleFunc("/api/icons/download", internal.HandleIconDownload)
 	mux.HandleFunc("/api/icons/upload", internal.HandleIconUpload)
 
-	// Get port from environment or default to 8080
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
-	}
+	// Widget data. Proxies to other servers share recent answers between
+	// open dashboards; system stats are local and always live.
+	const shared = 15 * time.Second
+	mux.HandleFunc("/api/widget/system-stats", internal.HandleSystemStats)
+	mux.HandleFunc("/api/widget/uptime-kuma", internal.CacheResponses(shared, internal.HandleUptimeKumaProxy))
+	mux.HandleFunc("/api/widget/truenas-scale", internal.CacheResponses(shared, internal.HandleTrueNASSCALEWidget))
+	mux.HandleFunc("/api/widget/unraid", internal.CacheResponses(shared, internal.HandleUnraidWidget))
+	mux.HandleFunc("/api/widget/rss", internal.CacheResponses(2*time.Minute, internal.HandleRSSWidget))
 
 	log.Printf("🏠 Statis starting on http://localhost:%s", port)
 	log.Printf("📁 Config file: %s", internal.ConfigPath)
-	log.Fatal(http.ListenAndServe(":"+port, mux))
+	log.Fatal(http.ListenAndServe(":"+port, internal.Compress(mux)))
+}
+
+func envOr(name, fallback string) string {
+	if value := os.Getenv(name); value != "" {
+		return value
+	}
+	return fallback
 }

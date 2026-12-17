@@ -578,3 +578,18 @@ func TestSaveConfig_PreservesData(t *testing.T) {
 		t.Errorf("Widget config not preserved: got '%s'", internal.AppConfig.Widgets[0].Config["timezone"])
 	}
 }
+
+func TestConfigClone_IsIndependent(t *testing.T) {
+	orig := internal.Config{
+		Services: []internal.Section{{Name: "A", Items: []internal.Item{{Name: "one", Icon: "/icons/a.svg"}}}},
+		Widgets:  []internal.Widget{{Type: "rss", Config: map[string]string{"url": "x"}}},
+	}
+	clone := orig.Clone()
+	clone.Services[0].Items[0].Icon = "/icons/changed.svg"
+	clone.Services[0].Name = "B"
+	clone.Widgets[0].Config["url"] = "y"
+
+	if orig.Services[0].Items[0].Icon != "/icons/a.svg" || orig.Services[0].Name != "A" || orig.Widgets[0].Config["url"] != "x" {
+		t.Errorf("changing the clone changed the original: %+v", orig)
+	}
+}

@@ -1,46 +1,14 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {{template "head" .}}
     <title>{{.Title}}</title>
-    {{if .Theme.Favicon}}
-    <link rel="icon" href="{{.Theme.Favicon}}">
-    {{end}}
-
-    <!-- Skeleton CSS -->
-    <link rel="stylesheet" href="/static/css/normalize.css">
-    <link rel="stylesheet" href="/static/css/skeleton.css">
-    <link rel="stylesheet" href="/static/css/custom.css">
-
-    {{if and .Theme.FontFamily (ne .Theme.FontFamily "system") (ne .Theme.FontFamily "Arial") (ne .Theme.FontFamily "Helvetica") (ne .Theme.FontFamily "Georgia") (ne .Theme.FontFamily "Times New Roman") (ne .Theme.FontFamily "Courier New") (ne .Theme.FontFamily "Verdana") (ne .Theme.FontFamily "Trebuchet MS") (ne .Theme.FontFamily "Impact")}}
-    <!-- Google Font -->
-    <link rel="stylesheet" href="/fonts/{{normalizeFont .Theme.FontFamily}}.css">
-    {{end}}
-
-    <style>
-        :root {
-            --primary-color: {{.Theme.PrimaryColor}};
-            --secondary-color: {{.Theme.SecondaryColor}};
-            --bg-color: {{.Theme.BackgroundColor}};
-            --card-color: {{.Theme.CardColor}};
-            --text-color: {{.Theme.TextColor}};
-            --cards-per-row: {{if .Layout.CardsPerRow}}{{.Layout.CardsPerRow}}{{else}}3{{end}};
-            {{if .Theme.FontFamily}}
-            {{if eq .Theme.FontFamily "system"}}
-            --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            {{else}}
-            --font-family: "{{.Theme.FontFamily}}", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-            {{end}}
-            {{else}}
-            --font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-            {{end}}
-        }
-    </style>
+    <link rel="stylesheet" href="{{asset "dashboard.css"}}">
+    {{template "theme" .}}
+    <script src="{{asset "dashboard.js"}}" defer></script>
 </head>
 <body>
     <div class="container">
-        <!-- Header -->
         <header class="header">
             <div class="header-card">
                 <div class="row">
@@ -49,23 +17,21 @@
                         {{if .Subtitle}}<p class="subtitle">{{.Subtitle}}</p>{{end}}
                     </div>
                     <div class="two columns header-actions">
-                        <button class="header-icon-btn" onclick="openYamlModal()" title="Edit Raw YAML"><i data-lucide="file-code"></i></button>
-                        <a href="/settings" class="header-icon-btn" title="Settings"><i data-lucide="settings"></i></a>
+                        <button class="header-icon-btn" onclick="openYamlModal()" title="Edit Raw YAML" aria-label="Edit raw YAML">{{template "icon-file-code"}}</button>
+                        <a href="/settings" class="header-icon-btn" title="Settings" aria-label="Settings">{{template "icon-settings"}}</a>
                     </div>
                 </div>
             </div>
         </header>
 
-        <!-- Two Column Layout -->
         <div class="row layout-row">
-            <!-- Left Column: Widgets -->
-            <div class="{{if .Layout.WidgetColumns}}{{colName .Layout.WidgetColumns}}{{else}}four{{end}} columns widget-column">
+            <div class="{{colName (or .Layout.WidgetColumns 4)}} columns widget-column">
                 {{if .Widgets}}
                 <section class="widgets-section">
                     {{range .Widgets}}
                     <div class="widget" data-type="{{.Type}}" data-config="{{toJSON .Config}}">
                         <h5 class="widget-title">{{.Title}}</h5>
-                        <div class="widget-content" id="widget-{{.Type}}">
+                        <div class="widget-content">
                             <p class="loading">Loading...</p>
                         </div>
                     </div>
@@ -74,29 +40,21 @@
                 {{end}}
             </div>
 
-            <!-- Right Column: Services -->
-            <div class="{{if .Layout.ServiceColumns}}{{colName .Layout.ServiceColumns}}{{else}}eight{{end}} columns service-column">
+            <div class="{{colName (or .Layout.ServiceColumns 8)}} columns service-column">
                 {{range .Services}}
                 <section class="services-section">
                     <h4 class="section-title">{{.Name}}</h4>
                     <div class="service-cards-grid">
                         {{range .Items}}
                         <div class="service-card-wrapper">
-                            <a href="{{.URL}}" class="service-card" target="{{if .Target}}{{.Target}}{{else}}_blank{{end}}" rel="noopener noreferrer">
+                            <a href="{{.URL}}" class="service-card" target="{{or .Target "_blank"}}" rel="noopener noreferrer">
                                 <div class="service-icon">
-                                    {{if .Icon}}
-                                    <img src="{{.Icon}}" alt="{{.Name}}" class="icon-img">
-                                    {{else if .IconText}}
-                                    <span class="icon-text">{{.IconText}}</span>
-                                    {{else}}
-                                    <span class="icon-text">🔗</span>
-                                    {{end}}
+                                    {{if .Icon}}<img src="{{.Icon}}" alt="{{.Name}}" class="icon-img" width="28" height="28" decoding="async">
+                                    {{else}}<span class="icon-text">{{or .IconText "🔗"}}</span>{{end}}
                                 </div>
                                 <div class="service-info">
                                     <h5 class="service-name">{{.Name}}</h5>
-                                    {{if .Description}}
-                                    <p class="service-desc">{{.Description}}</p>
-                                    {{end}}
+                                    {{if .Description}}<p class="service-desc">{{.Description}}</p>{{end}}
                                 </div>
                             </a>
                         </div>
@@ -107,18 +65,16 @@
             </div>
         </div>
 
-        <!-- Footer -->
         <footer class="footer">
             <p>Statis • <a href="/settings">Settings</a></p>
         </footer>
     </div>
 
-    <!-- YAML Editor Modal -->
     <div id="yamlModal" class="modal">
         <div class="modal-content">
             <div class="modal-header">
                 <h4>Edit Raw YAML Configuration</h4>
-                <button class="modal-close" onclick="closeYamlModal()">&times;</button>
+                <button class="modal-close" onclick="closeYamlModal()" aria-label="Close">&times;</button>
             </div>
             <div class="modal-body">
                 <div class="yaml-editor-container">
@@ -133,12 +89,5 @@
             </div>
         </div>
     </div>
-
-    <script src="https://unpkg.com/lucide@latest"></script>
-    <script>lucide.createIcons();</script>
-    <script src="/static/js/utils.js"></script>
-    <script src="/static/js/widgets.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/js-yaml/4.1.0/js-yaml.min.js"></script>
-    <script src="/static/js/yaml-editor.js"></script>
 </body>
 </html>

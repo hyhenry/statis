@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 
 	"statis/internal"
@@ -339,7 +340,11 @@ func TestHandleIndex_WidgetConfigIsValidJSON(t *testing.T) {
 	origTemplates, origConfig := internal.Templates, internal.AppConfig
 	defer func() { internal.Templates, internal.AppConfig = origTemplates, origConfig }()
 
-	internal.Templates = template.Must(template.New("").Funcs(internal.TemplateFuncs()).ParseFiles("../templates/index.html"))
+	templates, err := internal.LoadTemplates(os.DirFS("../templates"))
+	if err != nil {
+		t.Fatalf("LoadTemplates: %v", err)
+	}
+	internal.Templates = templates
 
 	awkward := map[string]string{
 		"single": "it's",
@@ -381,6 +386,42 @@ func TestHandleIndex_WidgetConfigIsValidJSON(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("widget %d (%s): got %v, want %v", i, widgets[i].Type, got, want)
+		}
+	}
+}
+
+// The theme's font: predefined fonts go straight into --font-family, and
+// only Google Fonts get a /fonts/ stylesheet link.
+func TestTemplates_ThemeFont(t *testing.T) {
+	origTemplates, origConfig := internal.Templates, internal.AppConfig
+	defer func() { internal.Templates, internal.AppConfig = origTemplates, origConfig }()
+
+	templates, err := internal.LoadTemplates(os.DirFS("../templates"))
+	if err != nil {
+		t.Fatalf("LoadTemplates: %v", err)
+	}
+	internal.Templates = templates
+
+	cases := []struct {
+		font, wantFamily string
+		wantLink         bool
+	}{
+		{"system", "--font-family: -apple-system", false},
+		{"Georgia", `--font-family: "Georgia", -apple-system`, false},
+		{"Inter", `--font-family: "Inter", -apple-system`, true},
+	}
+	for _, tc := range cases {
+		internal.AppConfig = internal.Config{Title: "T", Theme: internal.Theme{FontFamily: tc.font}}
+		for _, page := range []string{"index.html", "settings.html"} {
+			rec := httptest.NewRecorder()
+			internal.RenderTemplate(rec, page)
+			body := html.UnescapeString(rec.Body.String())
+			if !strings.Contains(body, tc.wantFamily) {
+				t.Errorf("%s with font %q: want %q in the page", page, tc.font, tc.wantFamily)
+			}
+			if got := strings.Contains(body, `href="/fonts/`); got != tc.wantLink {
+				t.Errorf("%s with font %q: font stylesheet link present = %v, want %v", page, tc.font, got, tc.wantLink)
+			}
 		}
 	}
 }

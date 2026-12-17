@@ -445,21 +445,21 @@
     font-size: 1.2rem;
 }
 
-/* TrueNAS SCALE Widget */
+/* NAS widgets (TrueNAS SCALE, Unraid) */
 .widget[data-type="truenas-scale"] .widget-header,
 .widget[data-type="unraid"] .widget-header {
     height: var(--card-content-height);
 }
 
-.truenas-section {
+.nas-section {
     margin-top: 1rem;
 }
 
-.truenas-section:first-child {
+.nas-section:first-child {
     margin-top: 0;
 }
 
-.truenas-section-title {
+.nas-section-title {
     margin: 0 0 0.5rem;
     font-size: 1.1rem;
     text-transform: uppercase;
@@ -467,7 +467,7 @@
     color: var(--text-muted-light);
 }
 
-.truenas-kv {
+.nas-kv {
     display: grid;
     grid-template-columns: max-content 1fr;
     gap: 0.25rem 0.8rem;
@@ -475,80 +475,80 @@
     font-size: 1.3rem;
 }
 
-.truenas-kv dt {
+.nas-kv dt {
     color: var(--text-muted-light);
 }
 
-.truenas-kv dd {
+.nas-kv dd {
     margin: 0;
     color: var(--text-color);
     word-break: break-word;
 }
 
-.truenas-pool-row {
+.nas-pool-row {
     padding: 0.6rem 0;
     border-bottom: var(--border-subtle);
 }
 
-.truenas-pool-row:last-child {
+.nas-pool-row:last-child {
     border-bottom: none;
 }
 
-.truenas-pool-head {
+.nas-pool-head {
     display: flex;
     align-items: center;
     font-size: 1.3rem;
     margin-bottom: 0.4rem;
 }
 
-.truenas-pool-name {
+.nas-pool-name {
     flex-grow: 1;
     font-weight: 600;
 }
 
-.truenas-pool-status {
+.nas-pool-status {
     font-size: 1.1rem;
     color: var(--text-muted-light);
     text-transform: uppercase;
     letter-spacing: 0.05em;
 }
 
-.truenas-pool-meta {
+.nas-pool-meta {
     margin-top: 0.4rem;
     font-size: 1.1rem;
     color: var(--text-muted-light);
     font-variant-numeric: tabular-nums;
 }
 
-.truenas-pool-warn {
+.nas-pool-warn {
     margin-top: 0.3rem;
     font-size: 1.1rem;
     color: #e74c3c;
 }
 
-.truenas-pool-scan {
+.nas-pool-scan {
     margin-top: 0.3rem;
     font-size: 1.1rem;
     color: var(--text-muted-light);
     font-style: italic;
 }
 
-.truenas-disk-list {
+.nas-disk-list {
     max-height: 380px;
     overflow-y: auto;
 }
 
 /* Collapsible disk item — wraps the summary row + expandable detail panel */
-.truenas-disk-item {
+.nas-disk-item {
     border-bottom: var(--border-subtle);
 }
 
-.truenas-disk-item:last-child {
+.nas-disk-item:last-child {
     border-bottom: none;
 }
 
 /* Clickable summary row — same column layout as the old disk row + a toggle icon column */
-.truenas-disk-summary {
+.nas-disk-summary {
     display: grid;
     grid-template-columns: 0.8rem minmax(60px, auto) 1fr max-content max-content;
     gap: 0.8rem;
@@ -559,12 +559,12 @@
     user-select: none;
 }
 
-.truenas-disk-summary:hover {
+.nas-disk-summary:hover {
     opacity: 0.85;
 }
 
 /* Rotating triangle — spins 90° when the panel is open */
-.truenas-disk-toggle {
+.nas-disk-toggle {
     font-size: 0.7rem;
     color: var(--text-muted-light);
     display: inline-block;
@@ -572,45 +572,49 @@
     line-height: 1;
 }
 
-.truenas-disk-toggle.expanded {
+.nas-disk-item.expanded .nas-disk-toggle {
     transform: rotate(90deg);
 }
 
-.truenas-disk-name {
+.nas-disk-name {
     font-variant-numeric: tabular-nums;
 }
 
-.truenas-disk-model {
+.nas-disk-model {
     color: var(--text-muted-light);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.truenas-disk-size,
-.truenas-disk-temp {
+.nas-disk-size,
+.nas-disk-temp {
     font-variant-numeric: tabular-nums;
     color: var(--text-muted-light);
 }
 
-.truenas-temp-warn {
+.nas-temp-warn {
     color: #f39c12;
 }
 
-.truenas-temp-danger {
+.nas-temp-danger {
     color: #e74c3c;
     font-weight: 600;
 }
 
-/* Expanded detail panel */
-.truenas-disk-detail {
+/* Detail panel, shown when the row is clicked open */
+.nas-disk-detail {
     display: none;
     padding: 0.3rem 0 0.8rem 1.6rem;
     font-size: 1.15rem;
 }
 
+.nas-disk-item.expanded .nas-disk-detail {
+    display: block;
+}
+
 /* Small uppercase label used above sub-sections in the detail panel */
-.truenas-detail-label {
+.nas-detail-label {
     font-size: 0.9rem;
     text-transform: uppercase;
     letter-spacing: 0.07em;
@@ -619,20 +623,20 @@
 }
 
 /* 7-day temperature min/avg/max row */
-.truenas-temp-history {
+.nas-temp-history {
     display: flex;
     gap: 1.75rem;
     font-variant-numeric: tabular-nums;
 }
 
-.truenas-temp-stat {
+.nas-temp-stat {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 0.1rem;
 }
 
-.truenas-temp-stat-label {
+.nas-temp-stat-label {
     font-size: 0.9rem;
     text-transform: uppercase;
     letter-spacing: 0.05em;
@@ -640,19 +644,19 @@
 }
 
 /* Per-disk temperature alert lines inside the detail panel */
-.truenas-disk-alert-item {
+.nas-disk-alert-item {
     margin-top: 0.35rem;
     font-size: 1.1rem;
     color: #f39c12;
 }
 
-.truenas-disk-alert-item.level-critical,
-.truenas-disk-alert-item.level-error,
-.truenas-disk-alert-item.level-alert {
+.nas-disk-alert-item.level-critical,
+.nas-disk-alert-item.level-error,
+.nas-disk-alert-item.level-alert {
     color: #e74c3c;
 }
 
-.truenas-backup-row {
+.nas-backup-row {
     display: flex;
     align-items: flex-start;
     gap: 0.6rem;
@@ -661,26 +665,26 @@
     font-size: 1.2rem;
 }
 
-.truenas-backup-row:last-child {
+.nas-backup-row:last-child {
     border-bottom: none;
 }
 
-.truenas-backup-row .status-indicator {
+.nas-backup-row .status-indicator {
     margin-top: 0.55rem;
 }
 
-.truenas-backup-main {
+.nas-backup-main {
     flex: 1;
     min-width: 0;
 }
 
-.truenas-backup-title {
+.nas-backup-title {
     display: flex;
     align-items: center;
     gap: 0.5rem;
 }
 
-.truenas-backup-kind {
+.nas-badge {
     font-size: 0.95rem;
     padding: 0.1rem 0.5rem;
     border-radius: 999px;
@@ -690,25 +694,25 @@
     letter-spacing: 0.05em;
 }
 
-.truenas-backup-name {
+.nas-backup-name {
     flex: 1;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.truenas-backup-disabled {
+.nas-backup-disabled {
     color: var(--text-muted-light);
     font-style: italic;
 }
 
-.truenas-backup-sub {
+.nas-backup-sub {
     margin-top: 0.2rem;
     font-size: 1.1rem;
     color: var(--text-muted-light);
 }
 
-.truenas-backup-error {
+.nas-backup-error {
     margin-top: 0.25rem;
     font-size: 1.05rem;
     color: #e74c3c;
@@ -717,27 +721,27 @@
     white-space: nowrap;
 }
 
-/* Unraid widget (reuses the TrueNAS section, row and disk styles) */
+/* NAS widgets: Unraid-only pieces */
 .status-off {
     background-color: rgba(255, 255, 255, 0.25);
 }
 
-.unraid-notice {
+.nas-notice {
     margin-top: 0.4rem;
     color: #f39c12;
     font-size: 1.1rem;
 }
 
-.unraid-list-row {
+.nas-list-row {
     align-items: center;
     padding: 0.35rem 0;
 }
 
-.unraid-list-row .status-indicator {
+.nas-list-row .status-indicator {
     margin-top: 0;
 }
 
-.unraid-list-state {
+.nas-list-state {
     flex-shrink: 0;
     max-width: 45%;
     overflow: hidden;
@@ -747,7 +751,7 @@
     white-space: nowrap;
 }
 
-.unraid-inline-dot {
+.nas-inline-dot {
     display: inline-block;
     width: 8px;
     height: 8px;

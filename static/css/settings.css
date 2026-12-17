@@ -1,16 +1,7 @@
 /* Settings Page */
 
-/* Classes below set display, which would otherwise override the hidden attribute. */
-[hidden] {
-    display: none !important;
-}
-
 .settings-section {
     margin-bottom: 1.25rem;
-}
-
-.header-actions {
-    text-align: right;
 }
 
 /* Shared scrollbar styles */
@@ -83,65 +74,6 @@
 .layout-label span {
     color: var(--primary-color);
     font-weight: 600;
-}
-
-/* YAML Editor */
-.yaml-editor-container {
-    position: relative;
-    display: flex;
-    background-color: #0d1117;
-    border: var(--border-light);
-    border-radius: var(--card-radius);
-    overflow: hidden;
-    height: 500px;
-}
-
-.yaml-line-numbers {
-    width: 50px;
-    height: 100%;
-    padding: 1rem 0.75rem;
-    background-color: #161b22;
-    color: rgba(255, 255, 255, 0.4);
-    font-family: "Monaco", "Menlo", "Ubuntu Mono", monospace;
-    font-size: 1.3rem;
-    line-height: 1.6;
-    text-align: right;
-    user-select: none;
-    border-right: var(--border-light);
-    overflow-y: hidden;
-    white-space: pre;
-    box-sizing: border-box;
-}
-
-textarea.yaml-editor {
-    position: absolute;
-    top: 0;
-    left: 50px;
-    right: 0;
-    bottom: 0;
-    width: calc(100% - 50px);
-    height: 100%;
-    min-height: 100%;
-    font-family: "Monaco", "Menlo", "Ubuntu Mono", monospace;
-    font-size: 1.3rem;
-    line-height: 1.6;
-    background-color: #0d1117;
-    color: #c9d1d9;
-    border: none;
-    border-radius: 0;
-    resize: none;
-    padding: 1rem;
-    margin: 0;
-    outline: none;
-    overflow-y: auto;
-    white-space: pre;
-    tab-size: 4;
-    box-sizing: border-box;
-}
-
-.icon-grid-message {
-    grid-column: 1 / -1;
-    padding: 1rem;
 }
 
 /* ==========================================================================

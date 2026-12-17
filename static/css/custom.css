@@ -1,7 +1,0 @@
-/* Custom styles for Statis - Modular CSS */
-
-@import url('base.css');       /* Variables, typography, buttons */
-@import url('layout.css');     /* Header, footer, responsive */
-@import url('components.css'); /* Service cards, widgets */
-@import url('settings.css');   /* Settings page */
-@import url('modals.css');     /* Modals, icon picker */

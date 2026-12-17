@@ -39,6 +39,11 @@
     margin: 0.15rem 0 0 0;
 }
 
+/* Dashboard header buttons sit at the right */
+.header-actions {
+    text-align: right;
+}
+
 /* Header Icon Buttons */
 .header-icon-btn {
     display: inline-flex;
