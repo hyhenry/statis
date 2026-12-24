@@ -2,6 +2,7 @@ package internal
 
 import (
 	"bytes"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -132,7 +133,8 @@ func LoadConfig() error {
 	if err != nil {
 		return err
 	}
-	return applyConfig(cfg, false)
+	_, err = applyConfig(cfg, false)
+	return err
 }
 
 // SaveConfig writes the live config to the config file.
@@ -140,22 +142,27 @@ func SaveConfig() error {
 	ConfigMu.RLock()
 	cfg := AppConfig.Clone()
 	ConfigMu.RUnlock()
-	return applyConfig(cfg, true)
+	_, err := applyConfig(cfg, true)
+	return err
 }
 
 // UpdateConfig replaces the live config and writes it to the config file.
-func UpdateConfig(cfg Config) error {
+// The warning, if any, is for the user: the config was saved, but its font
+// could not be downloaded.
+func UpdateConfig(cfg Config) (warning string, err error) {
 	return applyConfig(cfg, true)
 }
 
 // applyConfig downloads what cfg refers to (a Google Font, icon_name
 // icons), makes it the live config, and writes it to disk if asked to or
 // if downloading filled in icon paths. Downloads happen before ConfigMu is
-// taken, so page renders never wait on the network.
-func applyConfig(cfg Config, write bool) error {
+// taken, so page renders never wait on the network. A failed font download
+// is returned as a warning and doesn't stop the config from being applied.
+func applyConfig(cfg Config, write bool) (warning string, err error) {
 	if cfg.Theme.FontFamily != "" {
 		if err := DownloadGoogleFont(cfg.Theme.FontFamily); err != nil {
-			log.Printf("Warning: Failed to download font '%s': %v", cfg.Theme.FontFamily, err)
+			warning = fmt.Sprintf("couldn't download the font %q: %v", cfg.Theme.FontFamily, err)
+			log.Printf("Warning: %s", warning)
 		}
 	}
 	if ProcessIconNames(&cfg) {
@@ -167,9 +174,9 @@ func applyConfig(cfg Config, write bool) error {
 	ConfigMu.Unlock()
 
 	if !write {
-		return nil
+		return warning, nil
 	}
-	return writeConfigFile(cfg)
+	return warning, writeConfigFile(cfg)
 }
 
 func writeConfigFile(cfg Config) error {
@@ -253,7 +260,7 @@ func reloadIfChanged() {
 		log.Printf("❌ Failed to reload config: %v", err)
 		return
 	}
-	if err := applyConfig(cfg, false); err != nil {
+	if _, err := applyConfig(cfg, false); err != nil {
 		log.Printf("❌ Failed to apply config: %v", err)
 		return
 	}

@@ -361,8 +361,10 @@ async function saveConfig() {
             const errorText = await response.text();
             throw new Error(errorText || 'Save failed');
         }
+        const result = await response.json();
         clearDirty();
-        showToast('Saved to config.yaml');
+        if (result.warning) showToast(`Saved, but ${result.warning}`, { error: true });
+        else showToast('Saved to config.yaml');
     } catch (error) {
         console.error('Save error:', error);
         showToast('Not saved: ' + (error.message || 'Save failed'), { error: true });

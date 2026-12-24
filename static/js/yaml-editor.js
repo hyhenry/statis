@@ -81,6 +81,7 @@ async function openYamlModal() {
     setYamlStatus('');
     modal.classList.add('active');
     editor.value = 'Loading...';
+    setYamlEditable(false);
 
     try {
         const [jsyaml, config] = await Promise.all([
@@ -89,11 +90,19 @@ async function openYamlModal() {
         ]);
         editor.value = configToYaml(jsyaml, config);
         updateLineNumbers();
+        setYamlEditable(true);
         editor.focus();
     } catch (err) {
         editor.value = '';
         setYamlStatus(`Error: ${err.message}`, true);
     }
+}
+
+// Saving replaces the whole config, so it stays off until the current one
+// is in the editor.
+function setYamlEditable(editable) {
+    document.getElementById('yamlEditor').readOnly = !editable;
+    document.getElementById('yaml-save-btn').disabled = !editable;
 }
 
 function closeYamlModal() {
@@ -104,7 +113,11 @@ function closeYamlModal() {
 async function saveFromYaml() {
     try {
         const jsyaml = await loadYamlLibrary();
-        const config = yamlToConfig(jsyaml.load(document.getElementById('yamlEditor').value) || {});
+        const parsed = jsyaml.load(document.getElementById('yamlEditor').value);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('not saved, this is not a config (expected "title:", "services:" and so on)');
+        }
+        const config = yamlToConfig(parsed);
         const response = await fetch('/api/config', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
@@ -112,6 +125,12 @@ async function saveFromYaml() {
         });
         if (!response.ok) throw new Error((await response.text()) || 'Save failed');
 
+        const result = await response.json();
+        if (result.warning) {
+            // No automatic reload: it would hide the message.
+            setYamlStatus(`Saved, but ${result.warning}. Refresh to see your other changes.`, true);
+            return;
+        }
         setYamlStatus('Saved! Reloading...');
         setTimeout(() => location.reload(), 1000);
     } catch (err) {

@@ -297,3 +297,8 @@ textarea.yaml-editor {
     grid-column: 1 / -1;
     padding: 1rem;
 }
+
+#yaml-save-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}

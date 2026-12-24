@@ -100,13 +100,18 @@ func HandleAPIConfig(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid JSON: "+err.Error(), http.StatusBadRequest)
 			return
 		}
-		if err := UpdateConfig(cfg); err != nil {
+		warning, err := UpdateConfig(cfg)
+		if err != nil {
 			log.Printf("❌ Failed to save config: %v", err)
 			http.Error(w, "Failed to save: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
 		log.Printf("✓ Config saved")
-		WriteJSONStatus(w, "ok")
+		response := map[string]string{"status": "ok"}
+		if warning != "" {
+			response["warning"] = warning
+		}
+		WriteJSON(w, response)
 
 	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
